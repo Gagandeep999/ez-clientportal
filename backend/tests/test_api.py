@@ -1,6 +1,9 @@
 from datetime import date
 from decimal import Decimal
+from unittest.mock import Mock
 
+from app.api.routes import clients as clients_route
+from app.core.config import settings
 from app.importing import fingerprint_transaction
 from app.models import (
     AuditLog,
@@ -370,3 +373,35 @@ def test_workspace_member_can_update_tax_included_flag(api_context, override_use
     assert response.json()["tax_included"] is True
     with sessions() as db:
         assert db.query(AuditLog).filter(AuditLog.action == "transaction.tax_included_changed").count() == 1
+
+
+def test_client_invitation_redirects_to_portal_home(api_context, override_user, monkeypatch):
+    client, sessions = api_context
+    with sessions() as db:
+        admin = _create_user(db, "admin", "invite-admin")
+        workspace = ClientWorkspace(name="Invitation workspace")
+        db.add(workspace)
+        db.commit()
+        db.refresh(workspace)
+
+    captured_request = {}
+    clerk_response = Mock()
+    clerk_response.json.return_value = {"id": "invitation-123"}
+
+    def create_invitation(url, *, headers, json, timeout):
+        captured_request["url"] = url
+        captured_request["json"] = json
+        return clerk_response
+
+    monkeypatch.setattr(settings, "clerk_secret_key", "test-secret")
+    monkeypatch.setattr(settings, "frontend_origin", "https://portal.example/")
+    monkeypatch.setattr(clients_route.httpx, "post", create_invitation)
+    override_user(admin)
+
+    response = client.post(
+        f"/api/clients/{workspace.id}/invitations",
+        json={"email": "client@example.test"},
+    )
+
+    assert response.status_code == 201
+    assert captured_request["json"]["redirect_url"] == "https://portal.example/"
