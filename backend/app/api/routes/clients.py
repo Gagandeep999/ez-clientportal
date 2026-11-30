@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -94,13 +95,17 @@ def invite_client_user(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Active workspace not found")
     email = payload.email.strip().lower()
     expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+    frontend_origin = settings.frontend_origin.rstrip("/")
+    sign_in_url = f"{frontend_origin}/sign-in"
+    redirect_path = "/"
+    sign_in_url = f"{sign_in_url}?{urlencode({'redirect_url': redirect_path})}"
     try:
         response = httpx.post(
             "https://api.clerk.com/v1/invitations",
             headers={"Authorization": f"Bearer {settings.clerk_secret_key}"},
             json={
                 "email_address": email,
-                "redirect_url": f"{settings.frontend_origin}/sign-in",
+                "redirect_url": sign_in_url,
                 "notify": True,
                 "expires_in_days": 7,
                 "public_metadata": {"client_id": client_id},
