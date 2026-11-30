@@ -1,13 +1,15 @@
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from unittest.mock import Mock
 
+from app.api import deps as auth_deps
 from app.api.routes import clients as clients_route
 from app.core.config import settings
 from app.importing import fingerprint_transaction
 from app.models import (
     AuditLog,
     Category,
+    ClientInvitation,
     ClientMembership,
     ClientWorkspace,
     ImportBatch,
@@ -405,3 +407,55 @@ def test_client_invitation_redirects_to_portal_home(api_context, override_user, 
 
     assert response.status_code == 201
     assert captured_request["json"]["redirect_url"] == "https://portal.example/"
+
+
+def test_invitation_provisioning_deduplicates_workspace_memberships(api_context, monkeypatch):
+    _, sessions = api_context
+    with sessions() as db:
+        admin = _create_user(db, "admin", "invite-provisioning-admin")
+        first_workspace = ClientWorkspace(name="First invited workspace")
+        second_workspace = ClientWorkspace(name="Second invited workspace")
+        db.add_all([first_workspace, second_workspace])
+        db.commit()
+        db.refresh(first_workspace)
+        db.refresh(second_workspace)
+        expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+        db.add_all(
+            [
+                ClientInvitation(
+                    external_invitation_id=f"invite-{index}",
+                    email="client@example.test",
+                    client_id=client_id,
+                    invited_by_user_id=admin.id,
+                    expires_at=expires_at,
+                )
+                for index, client_id in enumerate(
+                    [first_workspace.id, second_workspace.id, second_workspace.id],
+                    start=1,
+                )
+            ]
+        )
+        db.commit()
+
+    clerk_response = Mock()
+    clerk_response.json.return_value = {
+        "email_addresses": [
+            {"id": "email-1", "email_address": "client@example.test"},
+        ],
+        "primary_email_address_id": "email-1",
+    }
+    monkeypatch.setattr(settings, "clerk_secret_key", "test-secret")
+    monkeypatch.setattr(auth_deps.httpx, "get", lambda *args, **kwargs: clerk_response)
+
+    with sessions() as db:
+        user = auth_deps._provision_from_accepted_invitation("clerk-subject-client", db)
+        memberships = (
+            db.query(ClientMembership.client_id)
+            .filter(ClientMembership.user_id == user.id)
+            .order_by(ClientMembership.client_id)
+            .all()
+        )
+        accepted_invitations = db.query(ClientInvitation).filter(ClientInvitation.accepted_at.is_not(None)).count()
+
+    assert memberships == [(first_workspace.id,), (second_workspace.id,)]
+    assert accepted_invitations == 3

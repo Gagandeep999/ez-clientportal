@@ -89,15 +89,24 @@ def _provision_from_accepted_invitation(subject: str, db: Session) -> User:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is not provisioned")
 
     now = datetime.now(timezone.utc)
-    invitations = (
+    invitation_records = (
         db.query(ClientInvitation)
         .filter(
             ClientInvitation.email.in_(addresses),
-            ClientInvitation.accepted_at.is_(None),
             ClientInvitation.expires_at > now,
         )
+        .with_for_update()
         .all()
     )
+    existing_user = (
+        db.query(User)
+        .filter(User.external_subject == subject, User.is_active.is_(True))
+        .one_or_none()
+    )
+    if existing_user is not None:
+        return existing_user
+
+    invitations = [invitation for invitation in invitation_records if invitation.accepted_at is None]
     if not invitations:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is not provisioned")
 
@@ -113,8 +122,11 @@ def _provision_from_accepted_invitation(subject: str, db: Session) -> User:
     user = User(external_subject=subject, email=email, role="client")
     db.add(user)
     db.flush()
+    membership_client_ids: set[int] = set()
     for invitation in invitations:
-        db.add(ClientMembership(user_id=user.id, client_id=invitation.client_id))
+        if invitation.client_id not in membership_client_ids:
+            db.add(ClientMembership(user_id=user.id, client_id=invitation.client_id))
+            membership_client_ids.add(invitation.client_id)
         invitation.accepted_at = now
     db.commit()
     db.refresh(user)
