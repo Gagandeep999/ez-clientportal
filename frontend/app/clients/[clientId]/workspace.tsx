@@ -409,7 +409,7 @@ export function ClientWorkspacePage() {
         ) : null}
 
         <section className="panel stack">
-          <div className="inline-form">
+          <div className="transaction-controls">
             <label className="field">
               <span>Search description</span>
               <input value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} />
@@ -420,83 +420,99 @@ export function ClientWorkspacePage() {
                 <option value="">All</option><option value="uncategorized">Needs category</option><option value="categorized">Categorized</option>
               </select>
             </label>
-            <label className="field">
-              <span>Category</span>
-              <select value={categoryFilter} onChange={(event) => { setPage(1); setCategoryFilter(event.target.value); }}>
-                <option value="">All categories</option>
-                {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
-              </select>
-            </label>
-            <label className="field">
-              <span>Account</span>
-              <select value={accountFilter} onChange={(event) => { setPage(1); setAccountFilter(event.target.value); }}>
-                <option value="">All accounts</option>
-                {accounts.map((account) => <option key={account} value={account}>{account}</option>)}
-              </select>
-            </label>
-            <label className="field"><span>From</span><input type="date" value={dateFrom} onChange={(event) => { setPage(1); setDateFrom(event.target.value); }} /></label>
-            <label className="field"><span>To</span><input type="date" value={dateTo} onChange={(event) => { setPage(1); setDateTo(event.target.value); }} /></label>
-            <label className="field">
-              <span>Sort by</span>
-              <select value={sortBy} onChange={(event) => { setPage(1); setSortBy(event.target.value); }}>
-                <option value="transaction_date">Date</option><option value="description">Description</option>
-                <option value="amount">Amount</option><option value="category">Category</option>
-              </select>
-            </label>
-            <label className="field">
-              <span>Order</span>
-              <select value={sortOrder} onChange={(event) => { setPage(1); setSortOrder(event.target.value); }}>
-                <option value="desc">Descending</option><option value="asc">Ascending</option>
-              </select>
-            </label>
-            <form className="inline-form" onSubmit={createCategory}>
-              <label className="field">
-                <span>Add a category</span>
-                <input value={newCategory} onChange={(event) => setNewCategory(event.target.value)} maxLength={100} required />
-              </label>
-              <button className="button-secondary">Add</button>
-            </form>
             {role === "admin" ? (
               <button className="button-secondary" disabled={!selectedIds.length} onClick={exportSelected}>
                 Export selected ({selectedIds.length})
               </button>
             ) : null}
           </div>
+          <details className="secondary-controls">
+            <summary>More filters</summary>
+            <div className="filter-grid">
+              <label className="field">
+                <span>Category</span>
+                <select value={categoryFilter} onChange={(event) => { setPage(1); setCategoryFilter(event.target.value); }}>
+                  <option value="">All categories</option>
+                  {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+                </select>
+              </label>
+              <label className="field">
+                <span>Account</span>
+                <select value={accountFilter} onChange={(event) => { setPage(1); setAccountFilter(event.target.value); }}>
+                  <option value="">All accounts</option>
+                  {accounts.map((account) => <option key={account} value={account}>{account}</option>)}
+                </select>
+              </label>
+              <label className="field"><span>From</span><input type="date" value={dateFrom} onChange={(event) => { setPage(1); setDateFrom(event.target.value); }} /></label>
+              <label className="field"><span>To</span><input type="date" value={dateTo} onChange={(event) => { setPage(1); setDateTo(event.target.value); }} /></label>
+              <label className="field">
+                <span>Sort by</span>
+                <select value={sortBy} onChange={(event) => { setPage(1); setSortBy(event.target.value); }}>
+                  <option value="transaction_date">Date</option><option value="description">Description</option>
+                  <option value="amount">Amount</option><option value="category">Category</option>
+                </select>
+              </label>
+              <label className="field">
+                <span>Order</span>
+                <select value={sortOrder} onChange={(event) => { setPage(1); setSortOrder(event.target.value); }}>
+                  <option value="desc">Descending</option><option value="asc">Ascending</option>
+                </select>
+              </label>
+            </div>
+          </details>
+          <details className="secondary-controls">
+            <summary>Manage categories</summary>
+            <form className="inline-form category-form" onSubmit={createCategory}>
+              <label className="field">
+                <span>New category</span>
+                <input value={newCategory} onChange={(event) => setNewCategory(event.target.value)} maxLength={100} required />
+              </label>
+              <button className="button-secondary">Add category</button>
+            </form>
+          </details>
           <div className="table-wrap">
-            <table>
+            <table className="transaction-table">
               <thead>
                 <tr>
                   {role === "admin" ? <th>Select</th> : null}
-                  <th>Date</th><th>Description and notes</th><th>Account</th><th>Amount</th><th>Category</th>
+                  <th>Date</th><th>Transaction</th><th>Amount</th><th>Category</th>
                 </tr>
               </thead>
               <tbody>
                 {transactions.map((transaction) => (
                   <tr key={transaction.id}>
-                    {role === "admin" ? <td><input aria-label={`Select transaction ${transaction.id}`} type="checkbox" checked={selectedIds.includes(transaction.id)} onChange={() => toggleSelected(transaction.id)} /></td> : null}
-                    <td>{transaction.transaction_date}</td>
-                    <td>
-                      <strong>{transaction.description}</strong>
-                      {transaction.notes.map((note) => (
-                        <div className="note" key={note.id}>
-                          <span>{note.body}</span><small>{new Date(note.created_at).toLocaleString()}</small>
+                    {role === "admin" ? <td data-label="Select"><input aria-label={`Select transaction ${transaction.id}`} type="checkbox" checked={selectedIds.includes(transaction.id)} onChange={() => toggleSelected(transaction.id)} /></td> : null}
+                    <td data-label="Date">{transaction.transaction_date}</td>
+                    <td data-label="Transaction">
+                      <div className="transaction-description">
+                        <strong>{transaction.description}</strong>
+                        {transaction.account_name ? <span className="muted">{transaction.account_name}</span> : null}
+                      </div>
+                      <details className="transaction-notes">
+                        <summary>Notes ({transaction.notes.length})</summary>
+                        <div className="transaction-notes-content">
+                          {transaction.notes.map((note) => (
+                            <div className="note" key={note.id}>
+                              <span>{note.body}</span><small>{new Date(note.created_at).toLocaleString()}</small>
+                            </div>
+                          ))}
+                          <form className="inline-form note-form" onSubmit={(event) => addNote(event, transaction.id)}>
+                            <input
+                              aria-label={`Add note to transaction ${transaction.id}`}
+                              placeholder="Add a note"
+                              value={notes[transaction.id] ?? ""}
+                              onChange={(event) => setNotes((current) => ({ ...current, [transaction.id]: event.target.value }))}
+                              maxLength={5000}
+                            />
+                            <button className="button-secondary">Add note</button>
+                          </form>
                         </div>
-                      ))}
-                      <form className="inline-form" onSubmit={(event) => addNote(event, transaction.id)} style={{ marginTop: 8 }}>
-                        <input
-                          aria-label={`Add note to transaction ${transaction.id}`}
-                          placeholder="Add a note visible to the client and admin"
-                          value={notes[transaction.id] ?? ""}
-                          onChange={(event) => setNotes((current) => ({ ...current, [transaction.id]: event.target.value }))}
-                          maxLength={5000}
-                        />
-                        <button className="button-secondary">Add note</button>
-                      </form>
+                      </details>
                     </td>
-                    <td>{transaction.account_name ?? "—"}</td>
-                    <td>{transaction.amount}</td>
-                    <td>
+                    <td data-label="Amount">{transaction.amount}</td>
+                    <td data-label="Category">
                       <select
+                        className="category-select"
                         aria-label={`Category for ${transaction.description}`}
                         value={transaction.category_id ?? ""}
                         disabled={busy}
@@ -508,7 +524,7 @@ export function ClientWorkspacePage() {
                     </td>
                   </tr>
                 ))}
-                {!transactions.length ? <tr><td colSpan={role === "admin" ? 6 : 5} className="muted">No transactions match these filters.</td></tr> : null}
+                {!transactions.length ? <tr><td colSpan={role === "admin" ? 5 : 4} className="muted empty-state">No transactions match these filters.</td></tr> : null}
               </tbody>
             </table>
           </div>

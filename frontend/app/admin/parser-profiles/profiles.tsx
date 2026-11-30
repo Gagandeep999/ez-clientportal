@@ -5,7 +5,17 @@ import { UserButton, useAuth } from "@clerk/nextjs";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api";
-type Profile = { id: number; name: string; is_active: boolean; configuration: Record<string, unknown> };
+type ParserConfiguration = {
+  header_row_number?: number;
+  skip_rows_after_header?: number;
+  delimiter?: string;
+  encoding?: string;
+  date_format?: string;
+  decimal_separator?: string;
+  thousands_separator?: string | null;
+  columns?: Record<string, string>;
+};
+type Profile = { id: number; name: string; is_active: boolean; configuration: ParserConfiguration };
 
 export function ParserProfilesPage() {
   const { getToken } = useAuth();
@@ -26,6 +36,7 @@ export function ParserProfilesPage() {
   const [thousandsSeparator, setThousandsSeparator] = useState(",");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [editingProfileId, setEditingProfileId] = useState<number | null>(null);
 
   const request = useCallback(async (path: string, init?: RequestInit) => {
     const token = await getToken();
@@ -67,8 +78,10 @@ export function ParserProfilesPage() {
     if (creditColumn) columns.credit = creditColumn;
     if (accountColumn) columns.account_name = accountColumn;
     try {
-      await request("/admin/parser-profiles", {
-        method: "POST",
+      const isEditing = editingProfileId !== null;
+      const path = isEditing ? `/admin/parser-profiles/${editingProfileId}` : "/admin/parser-profiles";
+      await request(path, {
+        method: isEditing ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name,
@@ -84,8 +97,22 @@ export function ParserProfilesPage() {
           },
         }),
       });
+      setEditingProfileId(null);
       setName("");
-      setSuccess("Parser profile saved.");
+      setDateColumn("Date");
+      setDescriptionColumn("Description");
+      setAmountColumn("Amount");
+      setDebitColumn("");
+      setCreditColumn("");
+      setAccountColumn("");
+      setDateFormat("%Y-%m-%d");
+      setHeaderRow("1");
+      setSkipRows("0");
+      setDelimiter(",");
+      setEncoding("utf-8-sig");
+      setDecimalSeparator(".");
+      setThousandsSeparator(",");
+      setSuccess(isEditing ? "Parser profile updated." : "Parser profile saved.");
       await loadProfiles();
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Unable to save parser profile.");
@@ -105,6 +132,61 @@ export function ParserProfilesPage() {
     }
   }
 
+  function editProfile(profile: Profile) {
+    const configuration = profile.configuration;
+    const columns = configuration.columns ?? {};
+    setEditingProfileId(profile.id);
+    setName(profile.name);
+    setDateColumn(columns.transaction_date ?? "");
+    setDescriptionColumn(columns.description ?? "");
+    setAmountColumn(columns.amount ?? "");
+    setDebitColumn(columns.debit ?? "");
+    setCreditColumn(columns.credit ?? "");
+    setAccountColumn(columns.account_name ?? "");
+    setDateFormat(configuration.date_format ?? "%Y-%m-%d");
+    setHeaderRow(String(configuration.header_row_number ?? 1));
+    setSkipRows(String(configuration.skip_rows_after_header ?? 0));
+    setDelimiter(configuration.delimiter ?? ",");
+    setEncoding(configuration.encoding ?? "utf-8-sig");
+    setDecimalSeparator(configuration.decimal_separator ?? ".");
+    setThousandsSeparator(configuration.thousands_separator === null ? "" : configuration.thousands_separator ?? ",");
+    setError(null);
+    setSuccess(null);
+  }
+
+  function cancelEditing() {
+    setEditingProfileId(null);
+    setName("");
+    setDateColumn("Date");
+    setDescriptionColumn("Description");
+    setAmountColumn("Amount");
+    setDebitColumn("");
+    setCreditColumn("");
+    setAccountColumn("");
+    setDateFormat("%Y-%m-%d");
+    setHeaderRow("1");
+    setSkipRows("0");
+    setDelimiter(",");
+    setEncoding("utf-8-sig");
+    setDecimalSeparator(".");
+    setThousandsSeparator(",");
+    setError(null);
+  }
+
+  async function deleteProfile(profile: Profile) {
+    if (!window.confirm(`Delete parser profile "${profile.name}"?`)) return;
+    setError(null);
+    setSuccess(null);
+    try {
+      await request(`/admin/parser-profiles/${profile.id}`, { method: "DELETE" });
+      if (editingProfileId === profile.id) cancelEditing();
+      setSuccess("Parser profile deleted.");
+      await loadProfiles();
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : "Unable to delete parser profile.");
+    }
+  }
+
   return (
     <main className="shell">
       <header className="topbar">
@@ -120,7 +202,7 @@ export function ParserProfilesPage() {
         {error ? <p className="error">{error}</p> : null}
         {success ? <p className="success">{success}</p> : null}
         <form className="panel stack" onSubmit={createProfile}>
-          <h2>New profile</h2>
+          <h2>{editingProfileId === null ? "New profile" : "Edit profile"}</h2>
           <div className="grid">
             <label className="field"><span>Profile name</span><input required value={name} onChange={(event) => setName(event.target.value)} /></label>
             <label className="field"><span>Header row number (0 for no header)</span><input type="number" min="0" max="100" value={headerRow} onChange={(event) => setHeaderRow(event.target.value)} /></label>
@@ -138,14 +220,19 @@ export function ParserProfilesPage() {
             <label className="field"><span>Thousands separator (blank if none)</span><input maxLength={1} value={thousandsSeparator} onChange={(event) => setThousandsSeparator(event.target.value)} /></label>
           </div>
           <p className="muted">Map columns by header name, or use a zero-based column index when the CSV has no header.</p>
-          <button className="button">Save parser profile</button>
+          <div className="actions">
+            <button className="button">{editingProfileId === null ? "Save parser profile" : "Save changes"}</button>
+            {editingProfileId !== null ? <button className="button-secondary" type="button" onClick={cancelEditing}>Cancel</button> : null}
+          </div>
         </form>
         <section className="panel stack">
           <h2>Existing profiles</h2>
           {profiles.map((profile) => (
             <div className="actions" key={profile.id}>
               <strong>{profile.name}</strong><span className="muted">{profile.is_active ? "Active" : "Inactive"}</span>
+              <button className="button-secondary" type="button" onClick={() => editProfile(profile)}>Edit</button>
               <button className="button-secondary" onClick={() => toggleActive(profile)}>{profile.is_active ? "Disable" : "Enable"}</button>
+              <button className="button-secondary" type="button" onClick={() => deleteProfile(profile)}>Delete</button>
             </div>
           ))}
           {!profiles.length ? <p className="muted">No parser profiles yet.</p> : null}

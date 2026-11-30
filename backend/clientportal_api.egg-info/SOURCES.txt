@@ -2,6 +2,7 @@ pyproject.toml
 app/__init__.py
 app/importing.py
 app/main.py
+app/maintenance.py
 app/models.py
 app/schemas.py
 app/api/__init__.py
@@ -22,4 +23,5 @@ clientportal_api.egg-info/SOURCES.txt
 clientportal_api.egg-info/dependency_links.txt
 clientportal_api.egg-info/requires.txt
 clientportal_api.egg-info/top_level.txt
+tests/test_api.py
 tests/test_importing.py

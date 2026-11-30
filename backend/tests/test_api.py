@@ -248,3 +248,79 @@ def test_transaction_filters_sorting_and_workspace_progress(api_context, overrid
     assert filtered.status_code == 200
     assert [item["description"] for item in filtered.json()["items"]] == ["Coffee"]
     assert invalid_range.status_code == 422
+
+
+def test_admin_can_edit_and_delete_unused_parser_profile(api_context, override_user):
+    client, sessions = api_context
+    with sessions() as db:
+        admin = _create_user(db, "admin", "profile-admin")
+        profile = ParserProfile(
+            name="Old profile",
+            configuration={
+                "columns": {
+                    "transaction_date": "Date",
+                    "description": "Description",
+                    "amount": "Amount",
+                },
+            },
+        )
+        db.add(profile)
+        db.commit()
+        db.refresh(profile)
+
+    override_user(admin)
+    updated = client.patch(
+        f"/api/admin/parser-profiles/{profile.id}",
+        json={
+            "name": "Updated profile",
+            "configuration": {
+                "delimiter": ",",
+                "encoding": "utf-8-sig",
+                "header_row_number": 0,
+                "skip_rows_after_header": 0,
+                "date_format": "%Y-%m-%d",
+                "decimal_separator": ".",
+                "thousands_separator": None,
+                "columns": {
+                    "transaction_date": "0",
+                    "description": "1",
+                    "debit": "2",
+                    "credit": "3",
+                },
+            },
+        },
+    )
+    deleted = client.delete(f"/api/admin/parser-profiles/{profile.id}")
+
+    assert updated.status_code == 200
+    assert updated.json()["name"] == "Updated profile"
+    assert updated.json()["configuration"]["header_row_number"] == 0
+    assert deleted.status_code == 204
+    with sessions() as db:
+        assert db.query(ParserProfile).filter(ParserProfile.id == profile.id).one_or_none() is None
+
+
+def test_parser_profile_delete_is_blocked_when_used_by_import_history(api_context, override_user):
+    client, sessions = api_context
+    with sessions() as db:
+        admin = _create_user(db, "admin", "profile-history-admin")
+        workspace = ClientWorkspace(name="Profile history")
+        profile = ParserProfile(name="Used profile", configuration={"columns": {}})
+        db.add_all([workspace, profile])
+        db.commit()
+        db.refresh(workspace)
+        db.refresh(profile)
+        batch = ImportBatch(
+            client_id=workspace.id,
+            uploaded_by_user_id=admin.id,
+            parser_profile_id=profile.id,
+            accepted_count=0,
+        )
+        db.add(batch)
+        db.commit()
+
+    override_user(admin)
+    response = client.delete(f"/api/admin/parser-profiles/{profile.id}")
+
+    assert response.status_code == 409
+    assert "Disable it instead" in response.json()["detail"]
