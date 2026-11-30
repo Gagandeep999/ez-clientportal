@@ -459,3 +459,62 @@ def test_invitation_provisioning_deduplicates_workspace_memberships(api_context,
 
     assert memberships == [(first_workspace.id,), (second_workspace.id,)]
     assert accepted_invitations == 3
+
+
+def test_admin_workspace_access_overview_groups_invites_and_shows_members(api_context, override_user):
+    client, sessions = api_context
+    with sessions() as db:
+        admin = _create_user(db, "admin", "access-overview-admin")
+        member = _create_user(db, "client", "access-overview-member")
+        active_workspace = ClientWorkspace(name="Active workspace")
+        pending_workspace = ClientWorkspace(name="Pending workspace")
+        db.add_all([active_workspace, pending_workspace])
+        db.commit()
+        db.refresh(active_workspace)
+        db.refresh(pending_workspace)
+        membership = ClientMembership(user_id=member.id, client_id=active_workspace.id)
+        db.add(membership)
+        db.flush()
+        accepted_at = datetime.now(timezone.utc)
+        db.add(
+            ClientInvitation(
+                external_invitation_id="accepted-access-invite",
+                email=member.email,
+                client_id=active_workspace.id,
+                invited_by_user_id=admin.id,
+                expires_at=accepted_at + timedelta(days=7),
+                accepted_at=accepted_at,
+            )
+        )
+        expires_at = accepted_at + timedelta(days=7)
+        db.add_all(
+            [
+                ClientInvitation(
+                    external_invitation_id=f"pending-access-invite-{index}",
+                    email="pending@example.test",
+                    client_id=pending_workspace.id,
+                    invited_by_user_id=admin.id,
+                    expires_at=expires_at,
+                )
+                for index in range(2)
+            ]
+        )
+        db.commit()
+
+    override_user(admin)
+    response = client.get("/api/admin/workspace-access")
+
+    assert response.status_code == 200
+    rows = response.json()
+    assert len(rows) == 2
+    active_row = next(row for row in rows if row["workspace_name"] == "Active workspace")
+    pending_row = next(row for row in rows if row["workspace_name"] == "Pending workspace")
+    assert active_row["email"] == member.email
+    assert active_row["status"] == "active"
+    assert active_row["accepted_at"] is not None
+    assert pending_row["email"] == "pending@example.test"
+    assert pending_row["status"] == "pending"
+
+    override_user(member)
+    forbidden = client.get("/api/admin/workspace-access")
+    assert forbidden.status_code == 403

@@ -1,5 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
@@ -24,6 +25,18 @@ class ClientInvitationOut(BaseModel):
     client_id: int
     expires_at: datetime
     model_config = ConfigDict(from_attributes=True)
+
+
+class WorkspaceAccessOut(BaseModel):
+    client_id: int
+    workspace_name: str
+    email: str
+    status: Literal["active", "inactive", "pending", "expired", "accepted_without_access"]
+    role: str | None
+    invited_at: datetime | None
+    accepted_at: datetime | None
+    expires_at: datetime | None
+    access_since: datetime | None
 
 
 class ClientOut(BaseModel):

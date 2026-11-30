@@ -84,6 +84,11 @@ td { font-size: 14px; }
 .stat { min-width: 130px; padding: 13px 15px; border: 1px solid var(--line); border-radius: 9px; background: #fbfcfe; }
 .stat strong { display: block; font-size: 20px; }
 .stat span { color: var(--muted); font-size: 12px; }
+.access-status { display: inline-block; border-radius: 999px; padding: 4px 9px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.access-status-active { color: #176b3a; background: #eaf7ef; }
+.access-status-inactive, .access-status-expired { color: #7a3438; background: #fff1f0; }
+.access-status-pending { color: #76520d; background: #fff6db; }
+.access-status-accepted_without_access { color: #55418a; background: #f0ebff; }
 .setup-card { max-width: 720px; margin: 12vh auto 0; }
 
 @media (max-width: 640px) {

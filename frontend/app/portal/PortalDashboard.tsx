@@ -83,6 +83,9 @@ export function PortalDashboard() {
       <header className="topbar">
         <Link className="brand" href="/">EzPath Client Portal</Link>
         <div className="actions">
+          {currentUser?.role === "admin" ? (
+            <Link className="button-secondary" href="/admin/access">Workspace access</Link>
+          ) : null}
           <span className="muted">{user?.primaryEmailAddress?.emailAddress}</span>
           <UserButton />
         </div>

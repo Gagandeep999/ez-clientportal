@@ -14,6 +14,7 @@ from app.schemas import (
     ClientInvitationOut,
     ClientOut,
     UserOut,
+    WorkspaceAccessOut,
 )
 
 router = APIRouter(tags=["clients"])
@@ -33,6 +34,93 @@ def list_clients(
     if current_user.role != "admin":
         query = query.join(ClientMembership).filter(ClientMembership.user_id == current_user.id)
     return query.order_by(ClientWorkspace.name.asc()).all()
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+@router.get("/admin/workspace-access", response_model=list[WorkspaceAccessOut])
+def list_workspace_access(
+    db: Session = Depends(get_database),
+    current_user: User = Depends(require_admin),
+) -> list[WorkspaceAccessOut]:
+    now = datetime.now(timezone.utc)
+    membership_rows = (
+        db.query(ClientMembership, User, ClientWorkspace)
+        .join(User, ClientMembership.user_id == User.id)
+        .join(ClientWorkspace, ClientMembership.client_id == ClientWorkspace.id)
+        .order_by(ClientWorkspace.name.asc(), User.email.asc())
+        .all()
+    )
+    invitation_rows = (
+        db.query(ClientInvitation, ClientWorkspace)
+        .join(ClientWorkspace, ClientInvitation.client_id == ClientWorkspace.id)
+        .order_by(ClientInvitation.created_at.desc())
+        .all()
+    )
+
+    invitations_by_access: dict[tuple[int, str], list[ClientInvitation]] = {}
+    workspace_by_id: dict[int, ClientWorkspace] = {}
+    for invitation, workspace in invitation_rows:
+        key = (invitation.client_id, invitation.email.strip().casefold())
+        invitations_by_access.setdefault(key, []).append(invitation)
+        workspace_by_id[workspace.id] = workspace
+
+    result: list[WorkspaceAccessOut] = []
+    membership_keys: set[tuple[int, str]] = set()
+    for membership, user, workspace in membership_rows:
+        key = (workspace.id, user.email.strip().casefold())
+        membership_keys.add(key)
+        invitations = invitations_by_access.get(key, [])
+        latest_invitation = max(invitations, key=lambda item: item.created_at, default=None)
+        accepted_at = max(
+            (item.accepted_at for item in invitations if item.accepted_at is not None),
+            default=None,
+        )
+        result.append(
+            WorkspaceAccessOut(
+                client_id=workspace.id,
+                workspace_name=workspace.name,
+                email=user.email,
+                status="active" if user.is_active else "inactive",
+                role=user.role,
+                invited_at=latest_invitation.created_at if latest_invitation else None,
+                accepted_at=accepted_at,
+                expires_at=latest_invitation.expires_at if latest_invitation else None,
+                access_since=membership.created_at,
+            )
+        )
+
+    for key, invitations in invitations_by_access.items():
+        if key in membership_keys:
+            continue
+        latest_invitation = max(invitations, key=lambda item: item.created_at)
+        if any(item.accepted_at is not None for item in invitations):
+            invitation_status = "accepted_without_access"
+        elif any(_as_utc(item.expires_at) > now for item in invitations):
+            invitation_status = "pending"
+        else:
+            invitation_status = "expired"
+        workspace = workspace_by_id[key[0]]
+        result.append(
+            WorkspaceAccessOut(
+                client_id=workspace.id,
+                workspace_name=workspace.name,
+                email=latest_invitation.email,
+                status=invitation_status,
+                role=None,
+                invited_at=latest_invitation.created_at,
+                accepted_at=max(
+                    (item.accepted_at for item in invitations if item.accepted_at is not None),
+                    default=None,
+                ),
+                expires_at=latest_invitation.expires_at,
+                access_since=None,
+            )
+        )
+
+    return sorted(result, key=lambda item: (item.workspace_name.casefold(), item.email.casefold()))
 
 
 @router.post("/clients", response_model=ClientOut, status_code=status.HTTP_201_CREATED)
