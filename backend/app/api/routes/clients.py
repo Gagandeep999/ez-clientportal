@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import logging
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -18,6 +19,7 @@ from app.schemas import (
 )
 
 router = APIRouter(tags=["clients"])
+logger = logging.getLogger(__name__)
 
 
 @router.get("/me", response_model=UserOut)
@@ -197,11 +199,40 @@ def invite_client_user(
             timeout=10,
         )
         response.raise_for_status()
-        external_id = response.json().get("id")
-    except (httpx.HTTPError, ValueError) as exc:
+        invitation_data = response.json()
+        if not isinstance(invitation_data, dict):
+            raise ValueError("Clerk returned an invalid invitation response")
+        external_id = invitation_data.get("id")
+    except httpx.HTTPStatusError as exc:
+        clerk_error_code = None
+        try:
+            error_data = exc.response.json()
+            errors = error_data.get("errors", []) if isinstance(error_data, dict) else []
+            if errors and isinstance(errors[0], dict):
+                code = errors[0].get("code")
+                clerk_error_code = code if isinstance(code, str) else None
+        except ValueError:
+            pass
+        logger.warning(
+            "Clerk rejected invitation request: status=%s code=%s",
+            exc.response.status_code,
+            clerk_error_code,
+        )
+        detail = f"Clerk rejected the invitation (HTTP {exc.response.status_code})"
+        if clerk_error_code:
+            detail += f"; error code: {clerk_error_code}"
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=detail) from exc
+    except httpx.RequestError as exc:
+        logger.warning("Could not reach Clerk to create invitation: %s", type(exc).__name__)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Identity provider could not send the invitation",
+            detail="Could not reach Clerk to send the invitation",
+        ) from exc
+    except ValueError as exc:
+        logger.warning("Clerk returned an invalid invitation response")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Clerk returned an invalid invitation response",
         ) from exc
     if not isinstance(external_id, str) or not external_id:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Identity provider returned an invalid invitation")

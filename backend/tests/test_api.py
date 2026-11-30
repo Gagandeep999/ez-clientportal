@@ -2,6 +2,8 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from unittest.mock import Mock
 
+import httpx
+
 from app.api import deps as auth_deps
 from app.api.routes import clients as clients_route
 from app.core.config import settings
@@ -518,3 +520,32 @@ def test_admin_workspace_access_overview_groups_invites_and_shows_members(api_co
     override_user(member)
     forbidden = client.get("/api/admin/workspace-access")
     assert forbidden.status_code == 403
+
+
+def test_invitation_error_reports_clerk_status_and_code(api_context, override_user, monkeypatch):
+    client, sessions = api_context
+    with sessions() as db:
+        admin = _create_user(db, "admin", "invite-error-admin")
+        workspace = ClientWorkspace(name="Invite error workspace")
+        db.add(workspace)
+        db.commit()
+        db.refresh(workspace)
+
+    request = httpx.Request("POST", "https://api.clerk.com/v1/invitations")
+    clerk_response = httpx.Response(
+        422,
+        json={"errors": [{"code": "form_identifier_exists"}]},
+        request=request,
+    )
+    monkeypatch.setattr(settings, "clerk_secret_key", "test-secret")
+    monkeypatch.setattr(clients_route.httpx, "post", lambda *args, **kwargs: clerk_response)
+    override_user(admin)
+
+    response = client.post(
+        f"/api/clients/{workspace.id}/invitations",
+        json={"email": "existing@example.test"},
+    )
+
+    assert response.status_code == 502
+    assert "HTTP 422" in response.json()["detail"]
+    assert "form_identifier_exists" in response.json()["detail"]
