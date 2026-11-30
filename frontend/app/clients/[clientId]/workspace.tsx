@@ -507,7 +507,12 @@ export function ClientWorkspacePage() {
                         {transaction.account_name ? <span className="muted">{transaction.account_name}</span> : null}
                       </div>
                     </td>
-                    <td data-label="Amount">{transaction.amount}</td>
+                    <td
+                      data-label="Amount"
+                      className={Number(transaction.amount) < 0 ? "amount-negative" : "amount-positive"}
+                    >
+                      {transaction.amount}
+                    </td>
                     <td data-label="Category">
                       <select
                         className="category-select"

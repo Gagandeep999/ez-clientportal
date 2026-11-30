@@ -67,8 +67,35 @@ td { font-size: 14px; }
 .secondary-controls[open] summary::after { content: "−"; }
 .filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 12px; }
 .category-form { margin-top: 12px; }
-.transaction-table { min-width: 920px; }
+.transaction-table {
+  min-width: 1100px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: hidden;
+}
+.transaction-table th,
+.transaction-table td {
+  padding: 18px 12px;
+  border-right: 1px solid var(--line);
+  text-align: center;
+  vertical-align: middle;
+}
+.transaction-table th {
+  background: #f7f9fc;
+  color: var(--ink);
+  font-size: 13px;
+}
+.transaction-table th:last-child,
+.transaction-table td:last-child { border-right: 0; }
+.transaction-table tbody tr:nth-child(even) { background: #f8fbff; }
+.transaction-table tbody tr:hover { background: #f1f6fc; }
+.transaction-table td { font-size: 15px; }
 .transaction-description { display: grid; gap: 4px; }
+.transaction-description strong { font-weight: 500; }
+.amount-negative { color: #e5484d; white-space: nowrap; }
+.amount-positive { color: #2e9d50; white-space: nowrap; }
 .transaction-description .muted { font-size: 12px; }
 .transaction-notes { margin-top: 8px; }
 .transaction-notes summary { color: var(--accent); cursor: pointer; font-size: 12px; font-weight: 600; }
@@ -97,6 +124,9 @@ td { font-size: 14px; }
   .topbar { align-items: flex-start; }
   .transaction-controls { grid-template-columns: 1fr; }
   .transaction-table { min-width: 0; }
+  .transaction-table { border: 0; }
+  .transaction-table th, .transaction-table td { border-right: 0; }
+  .transaction-table td { text-align: left; }
   .transaction-table thead { display: none; }
   .transaction-table, .transaction-table tbody, .transaction-table tr, .transaction-table td { display: block; width: 100%; }
   .transaction-table tr { margin-bottom: 12px; padding: 8px; border: 1px solid var(--line); border-radius: 9px; }
