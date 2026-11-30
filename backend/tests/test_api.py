@@ -1,0 +1,250 @@
+from datetime import date
+from decimal import Decimal
+
+from app.importing import fingerprint_transaction
+from app.models import (
+    Category,
+    ClientMembership,
+    ClientWorkspace,
+    ImportBatch,
+    ParserProfile,
+    Transaction,
+    User,
+)
+
+
+def _create_user(db, role: str, suffix: str) -> User:
+    user = User(external_subject=f"subject-{suffix}", email=f"{suffix}@example.test", role=role)
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def test_client_cannot_access_another_workspace_transactions(api_context, override_user):
+    client, sessions = api_context
+    with sessions() as db:
+        first = ClientWorkspace(name="First")
+        second = ClientWorkspace(name="Second")
+        user = _create_user(db, "client", "one")
+        db.add_all([first, second])
+        db.commit()
+        db.refresh(first)
+        db.refresh(second)
+        db.add(ClientMembership(user_id=user.id, client_id=first.id))
+        db.commit()
+
+    override_user(user)
+    response = client.get(f"/api/clients/{second.id}/transactions")
+
+    assert response.status_code == 403
+
+
+def test_import_preview_flags_duplicate_for_explicit_review(api_context, override_user):
+    client, sessions = api_context
+    with sessions() as db:
+        admin = _create_user(db, "admin", "admin")
+        workspace = ClientWorkspace(name="Household")
+        profile = ParserProfile(
+            name="Bank CSV",
+            configuration={
+                "encoding": "utf-8-sig",
+                "delimiter": ",",
+                "header_row_number": 1,
+                "skip_rows_after_header": 0,
+                "date_format": "%Y-%m-%d",
+                "decimal_separator": ".",
+                "thousands_separator": ",",
+                "columns": {
+                    "transaction_date": "Date",
+                    "description": "Description",
+                    "amount": "Amount",
+                    "account_name": "Account",
+                },
+            },
+        )
+        db.add_all([workspace, profile])
+        db.commit()
+        db.refresh(workspace)
+        db.refresh(profile)
+        batch = ImportBatch(
+            client_id=workspace.id,
+            uploaded_by_user_id=admin.id,
+            parser_profile_id=profile.id,
+            accepted_count=1,
+        )
+        db.add(batch)
+        db.flush()
+        db.add(
+            Transaction(
+                client_id=workspace.id,
+                import_batch_id=batch.id,
+                source_row_number=2,
+                transaction_date=date(2026, 10, 1),
+                description="Coffee Shop",
+                amount=Decimal("-4.25"),
+                account_name="Checking",
+                fingerprint=fingerprint_transaction(
+                    date(2026, 10, 1),
+                    "Coffee Shop",
+                    Decimal("-4.25"),
+                    "Checking",
+                ),
+            )
+        )
+        db.commit()
+
+    override_user(admin)
+    csv_bytes = (
+        b"Date,Description,Amount,Account\n"
+        b"2026-10-01,Coffee Shop,-4.25,Checking\n"
+        b"2026-10-02,Bookstore,-12.00,Checking\n"
+    )
+    preview = client.post(
+        f"/api/clients/{workspace.id}/imports/preview",
+        data={"parser_profile_id": str(profile.id)},
+        files={"file": ("transactions.csv", csv_bytes, "text/csv")},
+    )
+
+    assert preview.status_code == 201
+    preview_data = preview.json()
+    assert preview_data["valid_rows"] == 2
+    assert preview_data["likely_duplicates"] == 1
+    assert preview_data["rows"][0]["likely_duplicate"] is True
+
+    committed = client.post(
+        f"/api/imports/{preview_data['draft_id']}/commit",
+        json={"include_duplicate_row_ids": []},
+    )
+    assert committed.status_code == 200
+    assert committed.json()["imported_count"] == 1
+    assert committed.json()["skipped_duplicate_count"] == 1
+
+
+def test_category_must_belong_to_transaction_workspace(api_context, override_user):
+    client, sessions = api_context
+    with sessions() as db:
+        user = _create_user(db, "client", "member")
+        first = ClientWorkspace(name="First")
+        second = ClientWorkspace(name="Second")
+        profile = ParserProfile(
+            name="Profile",
+            configuration={
+                "columns": {},
+            },
+        )
+        db.add_all([first, second, profile])
+        db.commit()
+        db.refresh(first)
+        db.refresh(second)
+        db.refresh(profile)
+        db.add(ClientMembership(user_id=user.id, client_id=first.id))
+        first_category = Category(client_id=first.id, name="Food")
+        other_category = Category(client_id=second.id, name="Travel")
+        db.add_all([first_category, other_category])
+        db.commit()
+        db.refresh(first_category)
+        db.refresh(other_category)
+        batch = ImportBatch(
+            client_id=first.id,
+            uploaded_by_user_id=user.id,
+            parser_profile_id=profile.id,
+            accepted_count=1,
+        )
+        db.add(batch)
+        db.flush()
+        transaction = Transaction(
+            client_id=first.id,
+            import_batch_id=batch.id,
+            source_row_number=2,
+            transaction_date=date(2026, 10, 1),
+            description="Coffee",
+            amount=Decimal("-4.25"),
+            fingerprint="b" * 64,
+        )
+        db.add(transaction)
+        db.commit()
+        db.refresh(transaction)
+
+    override_user(user)
+    response = client.patch(
+        f"/api/transactions/{transaction.id}/category",
+        json={"category_id": other_category.id},
+    )
+
+    assert response.status_code == 422
+
+
+def test_transaction_filters_sorting_and_workspace_progress(api_context, override_user):
+    client, sessions = api_context
+    with sessions() as db:
+        user = _create_user(db, "client", "filters")
+        workspace = ClientWorkspace(name="Filters")
+        profile = ParserProfile(name="Profile", configuration={"columns": {}})
+        db.add_all([workspace, profile])
+        db.commit()
+        db.refresh(workspace)
+        db.refresh(profile)
+        db.add(ClientMembership(user_id=user.id, client_id=workspace.id))
+        category = Category(client_id=workspace.id, name="Food")
+        db.add(category)
+        batch = ImportBatch(
+            client_id=workspace.id,
+            uploaded_by_user_id=user.id,
+            parser_profile_id=profile.id,
+            accepted_count=2,
+        )
+        db.add(batch)
+        db.flush()
+        transactions = [
+            Transaction(
+                client_id=workspace.id,
+                import_batch_id=batch.id,
+                source_row_number=2,
+                transaction_date=date(2026, 10, 1),
+                description="Coffee",
+                amount=Decimal("-4.25"),
+                account_name="Checking",
+                category_id=category.id,
+                fingerprint="c" * 64,
+            ),
+            Transaction(
+                client_id=workspace.id,
+                import_batch_id=batch.id,
+                source_row_number=3,
+                transaction_date=date(2026, 10, 3),
+                description="Bookstore",
+                amount=Decimal("-12.00"),
+                account_name="Savings",
+                fingerprint="d" * 64,
+            ),
+        ]
+        db.add_all(transactions)
+        db.commit()
+
+    override_user(user)
+    progress = client.get(f"/api/clients/{workspace.id}/transactions/progress")
+    accounts = client.get(f"/api/clients/{workspace.id}/transactions/accounts")
+    filtered = client.get(
+        f"/api/clients/{workspace.id}/transactions",
+        params={
+            "status": "categorized",
+            "category_id": category.id,
+            "account_name": "Checking",
+            "date_from": "2026-10-01",
+            "date_to": "2026-10-02",
+            "sort_by": "amount",
+            "sort_order": "asc",
+        },
+    )
+    invalid_range = client.get(
+        f"/api/clients/{workspace.id}/transactions",
+        params={"date_from": "2026-10-03", "date_to": "2026-10-01"},
+    )
+
+    assert progress.status_code == 200
+    assert progress.json() == {"total": 2, "categorized": 1, "remaining": 1}
+    assert accounts.json() == ["Checking", "Savings"]
+    assert filtered.status_code == 200
+    assert [item["description"] for item in filtered.json()["items"]] == ["Coffee"]
+    assert invalid_range.status_code == 422
