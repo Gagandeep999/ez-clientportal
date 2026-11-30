@@ -15,6 +15,7 @@ type Transaction = {
   description: string;
   amount: string;
   account_name: string | null;
+  tax_included: boolean;
   category_id: number | null;
   category_name: string | null;
   notes: Note[];
@@ -158,6 +159,23 @@ export function ClientWorkspacePage() {
       await loadWorkspace();
     } catch (updateError) {
       setError(updateError instanceof Error ? updateError.message : "Unable to save category.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function setTaxIncluded(transactionId: number, taxIncluded: boolean) {
+    setBusy(true);
+    setError(null);
+    try {
+      await request(`/transactions/${transactionId}/tax-included`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tax_included: taxIncluded }),
+      });
+      await loadWorkspace();
+    } catch (updateError) {
+      setError(updateError instanceof Error ? updateError.message : "Unable to update tax-included status.");
     } finally {
       setBusy(false);
     }
@@ -474,8 +492,8 @@ export function ClientWorkspacePage() {
             <table className="transaction-table">
               <thead>
                 <tr>
-                  {role === "admin" ? <th>Select</th> : null}
-                  <th>Date</th><th>Transaction</th><th>Amount</th><th>Category</th>
+                  {role === "admin" ? <th aria-label="Select transactions"></th> : null}
+                  <th>Date</th><th>Description</th><th>Amount</th><th>Category</th><th>Notes</th><th>Tax Included</th>
                 </tr>
               </thead>
               <tbody>
@@ -483,31 +501,11 @@ export function ClientWorkspacePage() {
                   <tr key={transaction.id}>
                     {role === "admin" ? <td data-label="Select"><input aria-label={`Select transaction ${transaction.id}`} type="checkbox" checked={selectedIds.includes(transaction.id)} onChange={() => toggleSelected(transaction.id)} /></td> : null}
                     <td data-label="Date">{transaction.transaction_date}</td>
-                    <td data-label="Transaction">
+                    <td data-label="Description">
                       <div className="transaction-description">
                         <strong>{transaction.description}</strong>
                         {transaction.account_name ? <span className="muted">{transaction.account_name}</span> : null}
                       </div>
-                      <details className="transaction-notes">
-                        <summary>Notes ({transaction.notes.length})</summary>
-                        <div className="transaction-notes-content">
-                          {transaction.notes.map((note) => (
-                            <div className="note" key={note.id}>
-                              <span>{note.body}</span><small>{new Date(note.created_at).toLocaleString()}</small>
-                            </div>
-                          ))}
-                          <form className="inline-form note-form" onSubmit={(event) => addNote(event, transaction.id)}>
-                            <input
-                              aria-label={`Add note to transaction ${transaction.id}`}
-                              placeholder="Add a note"
-                              value={notes[transaction.id] ?? ""}
-                              onChange={(event) => setNotes((current) => ({ ...current, [transaction.id]: event.target.value }))}
-                              maxLength={5000}
-                            />
-                            <button className="button-secondary">Add note</button>
-                          </form>
-                        </div>
-                      </details>
                     </td>
                     <td data-label="Amount">{transaction.amount}</td>
                     <td data-label="Category">
@@ -522,9 +520,40 @@ export function ClientWorkspacePage() {
                         {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
                       </select>
                     </td>
+                    <td data-label="Notes">
+                      <details className="transaction-notes">
+                        <summary>{transaction.notes.length ? `View notes (${transaction.notes.length})` : "View / add"}</summary>
+                        <div className="transaction-notes-content">
+                          {transaction.notes.map((note) => (
+                            <div className="note" key={note.id}>
+                              <span>{note.body}</span><small>{new Date(note.created_at).toLocaleString()}</small>
+                            </div>
+                          ))}
+                          <form className="inline-form note-form" onSubmit={(event) => addNote(event, transaction.id)}>
+                            <input
+                              aria-label={`Add note to transaction ${transaction.id}`}
+                              placeholder="Add a note"
+                              value={notes[transaction.id] ?? ""}
+                              onChange={(event) => setNotes((current) => ({ ...current, [transaction.id]: event.target.value }))}
+                              maxLength={5000}
+                            />
+                            <button className="button-secondary">Add</button>
+                          </form>
+                        </div>
+                      </details>
+                    </td>
+                    <td data-label="Tax Included">
+                      <input
+                        type="checkbox"
+                        aria-label={`Tax included for ${transaction.description}`}
+                        checked={transaction.tax_included}
+                        disabled={busy}
+                        onChange={(event) => setTaxIncluded(transaction.id, event.target.checked)}
+                      />
+                    </td>
                   </tr>
                 ))}
-                {!transactions.length ? <tr><td colSpan={role === "admin" ? 5 : 4} className="muted empty-state">No transactions match these filters.</td></tr> : null}
+                {!transactions.length ? <tr><td colSpan={role === "admin" ? 7 : 6} className="muted empty-state">No transactions match these filters.</td></tr> : null}
               </tbody>
             </table>
           </div>

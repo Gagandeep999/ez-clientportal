@@ -47,7 +47,7 @@ Use explicit permissions rather than relying on hidden UI controls. An administr
 
 ### 4. Client transaction categorization
 
-- Table view with date, description, amount, account/source, category, and classification status.
+- Transaction table with date, description, amount, category, notes, and an editable tax-included flag; show the account name with the description.
 - Search by description and filter by date range, account, category, and status (uncategorized / categorized).
 - Sort and paginate so large imports remain usable.
 - Quick category assignment and correction; clearly indicate which transactions still need review.

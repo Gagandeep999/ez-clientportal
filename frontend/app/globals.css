@@ -67,12 +67,13 @@ td { font-size: 14px; }
 .secondary-controls[open] summary::after { content: "−"; }
 .filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 12px; }
 .category-form { margin-top: 12px; }
-.transaction-table { min-width: 680px; }
+.transaction-table { min-width: 920px; }
 .transaction-description { display: grid; gap: 4px; }
 .transaction-description .muted { font-size: 12px; }
 .transaction-notes { margin-top: 8px; }
 .transaction-notes summary { color: var(--accent); cursor: pointer; font-size: 12px; font-weight: 600; }
 .transaction-notes-content { padding-top: 6px; }
+.transaction-table td[data-label="Notes"] { min-width: 180px; }
 .note-form { margin-top: 8px; }
 .note-form input { flex: 1; min-width: 180px; }
 .category-select { min-width: 150px; }
@@ -96,8 +97,8 @@ td { font-size: 14px; }
   .transaction-table tr { margin-bottom: 12px; padding: 8px; border: 1px solid var(--line); border-radius: 9px; }
   .transaction-table td { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 8px; padding: 7px 4px; border-bottom: 0; }
   .transaction-table td::before { content: attr(data-label); color: var(--muted); font-size: 12px; font-weight: 700; }
-  .transaction-table td[data-label="Transaction"] { display: block; }
-  .transaction-table td[data-label="Transaction"]::before { display: block; margin-bottom: 6px; }
+  .transaction-table td[data-label="Description"] { display: block; }
+  .transaction-table td[data-label="Description"]::before { display: block; margin-bottom: 6px; }
   .transaction-table td.empty-state { display: block; text-align: center; }
   .transaction-table td.empty-state::before { content: none; }
   .category-select { width: 100%; min-width: 0; }

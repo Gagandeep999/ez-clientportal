@@ -27,7 +27,7 @@ CSV uploads are parsed in memory and are not saved as files. The normalized prev
 
 Parser profiles are configured by administrators in the app. Shared category templates are copied when a workspace is created; future template changes do not overwrite existing workspaces. Transaction notes are visible to both client users and administrators. Administrators can export explicitly selected transactions only.
 
-Clients and administrators can search and filter transactions by date range, account, category, and classification status, sort results, and page through large imports. Workspace progress counts are calculated across all transactions, independent of the current table filters.
+Clients and administrators can search and filter transactions by date range, account, category, and classification status, sort results, and page through large imports. Workspace progress counts are calculated across all transactions, independent of the current table filters. Each transaction also has an editable tax-included flag.
 
 ## Data retention and production setup
 

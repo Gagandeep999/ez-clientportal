@@ -25,6 +25,7 @@ from app.schemas import (
     TransactionOut,
     TransactionPage,
     TransactionProgress,
+    TransactionTaxIncludedUpdate,
 )
 
 router = APIRouter(tags=["transactions"])
@@ -50,6 +51,7 @@ def _transaction_out(
         description=transaction.description,
         amount=transaction.amount,
         account_name=transaction.account_name,
+        tax_included=transaction.tax_included,
         category_id=transaction.category_id,
         category_name=category_name,
         notes=[TransactionNoteOut.model_validate(note) for note in notes],
@@ -235,6 +237,46 @@ def update_transaction_category(
     return _transaction_out(transaction, category_name, notes)
 
 
+@router.patch("/transactions/{transaction_id}/tax-included", response_model=TransactionOut)
+def update_transaction_tax_included(
+    transaction_id: int,
+    payload: TransactionTaxIncludedUpdate,
+    db: Session = Depends(get_database),
+    current_user: User = Depends(get_current_user),
+) -> TransactionOut:
+    transaction = db.query(Transaction).filter(Transaction.id == transaction_id).one_or_none()
+    if transaction is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found")
+    require_client_membership(transaction.client_id, db, current_user)
+
+    transaction.tax_included = payload.tax_included
+    db.add(
+        AuditLog(
+            actor_user_id=current_user.id,
+            client_id=transaction.client_id,
+            action="transaction.tax_included_changed",
+            entity_type="transaction",
+            entity_id=str(transaction.id),
+        )
+    )
+    db.commit()
+    db.refresh(transaction)
+    category_name = None
+    if transaction.category_id is not None:
+        category_name = (
+            db.query(Category.name)
+            .filter(Category.id == transaction.category_id, Category.client_id == transaction.client_id)
+            .scalar()
+        )
+    notes = (
+        db.query(TransactionNote)
+        .filter(TransactionNote.transaction_id == transaction.id)
+        .order_by(TransactionNote.created_at.asc())
+        .all()
+    )
+    return _transaction_out(transaction, category_name, notes)
+
+
 @router.post(
     "/transactions/{transaction_id}/notes",
     response_model=TransactionNoteOut,
@@ -297,7 +339,7 @@ def export_selected_transactions(
     }
     output = io.StringIO(newline="")
     writer = csv.writer(output)
-    writer.writerow(["Date", "Description", "Amount", "Account", "Category"])
+    writer.writerow(["Date", "Description", "Amount", "Account", "Category", "Tax Included"])
     for transaction in transactions:
         writer.writerow(
             [
@@ -306,6 +348,7 @@ def export_selected_transactions(
                 f"{transaction.amount:.2f}",
                 _safe_csv_text(transaction.account_name),
                 _safe_csv_text(category_names.get(transaction.category_id)),
+                "Yes" if transaction.tax_included else "No",
             ]
         )
     db.add(

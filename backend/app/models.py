@@ -15,6 +15,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -180,6 +181,7 @@ class Transaction(Base):
     description: Mapped[str] = mapped_column(Text, nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
     account_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    tax_included: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
     fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
     category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id", ondelete="SET NULL"), nullable=True)
     category_updated_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)

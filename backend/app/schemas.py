@@ -142,6 +142,7 @@ class TransactionOut(BaseModel):
     description: str
     amount: Decimal
     account_name: str | None
+    tax_included: bool
     category_id: int | None
     category_name: str | None = None
     notes: list[TransactionNoteOut] = Field(default_factory=list)
@@ -162,6 +163,10 @@ class TransactionProgress(BaseModel):
 
 class TransactionCategoryUpdate(BaseModel):
     category_id: int | None
+
+
+class TransactionTaxIncludedUpdate(BaseModel):
+    tax_included: bool
 
 
 class TransactionExportRequest(BaseModel):

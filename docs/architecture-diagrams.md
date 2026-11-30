@@ -143,6 +143,7 @@ erDiagram
         string description
         decimal amount
         string account_name
+        boolean tax_included
     }
     CLASSIFICATION_EVENT {
         int id PK

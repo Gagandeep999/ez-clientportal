@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from app.importing import fingerprint_transaction
 from app.models import (
+    AuditLog,
     Category,
     ClientMembership,
     ClientWorkspace,
@@ -324,3 +325,48 @@ def test_parser_profile_delete_is_blocked_when_used_by_import_history(api_contex
 
     assert response.status_code == 409
     assert "Disable it instead" in response.json()["detail"]
+
+
+def test_workspace_member_can_update_tax_included_flag(api_context, override_user):
+    client, sessions = api_context
+    with sessions() as db:
+        user = _create_user(db, "client", "tax-flag")
+        workspace = ClientWorkspace(name="Tax flag")
+        profile = ParserProfile(name="Tax profile", configuration={"columns": {}})
+        db.add_all([workspace, profile])
+        db.commit()
+        db.refresh(workspace)
+        db.refresh(profile)
+        db.add(ClientMembership(user_id=user.id, client_id=workspace.id))
+        batch = ImportBatch(
+            client_id=workspace.id,
+            uploaded_by_user_id=user.id,
+            parser_profile_id=profile.id,
+            accepted_count=1,
+        )
+        db.add(batch)
+        db.flush()
+        transaction = Transaction(
+            client_id=workspace.id,
+            import_batch_id=batch.id,
+            source_row_number=2,
+            transaction_date=date(2026, 10, 1),
+            description="Taxable purchase",
+            amount=Decimal("-10.00"),
+            tax_included=False,
+            fingerprint="e" * 64,
+        )
+        db.add(transaction)
+        db.commit()
+        db.refresh(transaction)
+
+    override_user(user)
+    response = client.patch(
+        f"/api/transactions/{transaction.id}/tax-included",
+        json={"tax_included": True},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["tax_included"] is True
+    with sessions() as db:
+        assert db.query(AuditLog).filter(AuditLog.action == "transaction.tax_included_changed").count() == 1
