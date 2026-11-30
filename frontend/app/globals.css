@@ -78,7 +78,7 @@ td { font-size: 14px; }
 .transaction-table th,
 .transaction-table td {
   padding: 18px 12px;
-  border-right: 1px solid var(--line);
+  border-right: 1px solid #cbd7e5;
   text-align: center;
   vertical-align: middle;
 }

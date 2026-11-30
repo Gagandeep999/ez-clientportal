@@ -55,6 +55,7 @@ export function ClientWorkspacePage() {
   const [progress, setProgress] = useState<Progress>({ total: 0, categorized: 0, remaining: 0 });
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [selectingAll, setSelectingAll] = useState(false);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [statusFilter, setStatusFilter] = useState("");
@@ -129,7 +130,6 @@ export function ClientWorkspacePage() {
     setTotal(transactionPage.total);
     setProgress(progressData);
     setAccounts(accountList);
-    setSelectedIds((current) => current.filter((id) => transactionPage.items.some((item) => item.id === id)));
     if (me.role === "admin") {
       const profilesResponse = await request("/admin/parser-profiles");
       const availableProfiles: Profile[] = await profilesResponse.json();
@@ -314,6 +314,61 @@ export function ClientWorkspacePage() {
       : [...current, transactionId]);
   }
 
+  function updateTransactionFilter(setFilter: (value: string) => void, value: string) {
+    setPage(1);
+    setSelectedIds([]);
+    setFilter(value);
+  }
+
+  async function toggleAllFilteredTransactions(checked: boolean) {
+    if (!checked) {
+      setSelectedIds([]);
+      return;
+    }
+
+    setSelectingAll(true);
+    setError(null);
+    try {
+      const pageSize = 100;
+      const params = new URLSearchParams({
+        page: "1",
+        page_size: String(pageSize),
+        search,
+        sort_by: sortBy,
+        sort_order: sortOrder,
+      });
+      if (statusFilter) params.set("status", statusFilter);
+      if (categoryFilter) params.set("category_id", categoryFilter);
+      if (accountFilter) params.set("account_name", accountFilter);
+      if (dateFrom) params.set("date_from", dateFrom);
+      if (dateTo) params.set("date_to", dateTo);
+
+      const firstResponse = await request(`/clients/${clientId}/transactions?${params.toString()}`);
+      const firstPage: PageData = await firstResponse.json();
+      const pageCount = Math.ceil(firstPage.total / pageSize);
+      const selectedTransactionIds = firstPage.items.map((transaction) => transaction.id);
+      for (let firstPageInBatch = 2; firstPageInBatch <= pageCount; firstPageInBatch += 5) {
+        const pagesInBatch = Array.from(
+          { length: Math.min(5, pageCount - firstPageInBatch + 1) },
+          (_, index) => firstPageInBatch + index,
+        );
+        const pageIds = await Promise.all(pagesInBatch.map(async (pageNumber) => {
+          const pageParams = new URLSearchParams(params);
+          pageParams.set("page", String(pageNumber));
+          const response = await request(`/clients/${clientId}/transactions?${pageParams.toString()}`);
+          const pageData: PageData = await response.json();
+          return pageData.items.map((transaction) => transaction.id);
+        }));
+        selectedTransactionIds.push(...pageIds.flat());
+      }
+      setSelectedIds(selectedTransactionIds);
+    } catch (selectionError) {
+      setError(selectionError instanceof Error ? selectionError.message : "Unable to select all matching transactions.");
+    } finally {
+      setSelectingAll(false);
+    }
+  }
+
   if (!isLoaded) return <main className="shell"><p>Loading workspace…</p></main>;
 
   return (
@@ -430,16 +485,16 @@ export function ClientWorkspacePage() {
           <div className="transaction-controls">
             <label className="field">
               <span>Search description</span>
-              <input value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} />
+              <input value={search} disabled={selectingAll} onChange={(event) => updateTransactionFilter(setSearch, event.target.value)} />
             </label>
             <label className="field">
               <span>Classification</span>
-              <select value={statusFilter} onChange={(event) => { setPage(1); setStatusFilter(event.target.value); }}>
+              <select value={statusFilter} disabled={selectingAll} onChange={(event) => updateTransactionFilter(setStatusFilter, event.target.value)}>
                 <option value="">All</option><option value="uncategorized">Needs category</option><option value="categorized">Categorized</option>
               </select>
             </label>
             {role === "admin" ? (
-              <button className="button-secondary" disabled={!selectedIds.length} onClick={exportSelected}>
+              <button className="button-secondary" disabled={!selectedIds.length || selectingAll} onClick={exportSelected}>
                 Export selected ({selectedIds.length})
               </button>
             ) : null}
@@ -449,30 +504,30 @@ export function ClientWorkspacePage() {
             <div className="filter-grid">
               <label className="field">
                 <span>Category</span>
-                <select value={categoryFilter} onChange={(event) => { setPage(1); setCategoryFilter(event.target.value); }}>
+                <select value={categoryFilter} disabled={selectingAll} onChange={(event) => updateTransactionFilter(setCategoryFilter, event.target.value)}>
                   <option value="">All categories</option>
                   {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
                 </select>
               </label>
               <label className="field">
                 <span>Account</span>
-                <select value={accountFilter} onChange={(event) => { setPage(1); setAccountFilter(event.target.value); }}>
+                <select value={accountFilter} disabled={selectingAll} onChange={(event) => updateTransactionFilter(setAccountFilter, event.target.value)}>
                   <option value="">All accounts</option>
                   {accounts.map((account) => <option key={account} value={account}>{account}</option>)}
                 </select>
               </label>
-              <label className="field"><span>From</span><input type="date" value={dateFrom} onChange={(event) => { setPage(1); setDateFrom(event.target.value); }} /></label>
-              <label className="field"><span>To</span><input type="date" value={dateTo} onChange={(event) => { setPage(1); setDateTo(event.target.value); }} /></label>
+              <label className="field"><span>From</span><input type="date" value={dateFrom} disabled={selectingAll} onChange={(event) => updateTransactionFilter(setDateFrom, event.target.value)} /></label>
+              <label className="field"><span>To</span><input type="date" value={dateTo} disabled={selectingAll} onChange={(event) => updateTransactionFilter(setDateTo, event.target.value)} /></label>
               <label className="field">
                 <span>Sort by</span>
-                <select value={sortBy} onChange={(event) => { setPage(1); setSortBy(event.target.value); }}>
+                <select value={sortBy} disabled={selectingAll} onChange={(event) => { setPage(1); setSortBy(event.target.value); }}>
                   <option value="transaction_date">Date</option><option value="description">Description</option>
                   <option value="amount">Amount</option><option value="category">Category</option>
                 </select>
               </label>
               <label className="field">
                 <span>Order</span>
-                <select value={sortOrder} onChange={(event) => { setPage(1); setSortOrder(event.target.value); }}>
+                <select value={sortOrder} disabled={selectingAll} onChange={(event) => { setPage(1); setSortOrder(event.target.value); }}>
                   <option value="desc">Descending</option><option value="asc">Ascending</option>
                 </select>
               </label>
@@ -492,14 +547,24 @@ export function ClientWorkspacePage() {
             <table className="transaction-table">
               <thead>
                 <tr>
-                  {role === "admin" ? <th aria-label="Select transactions"></th> : null}
+                  {role === "admin" ? (
+                    <th>
+                      <input
+                        type="checkbox"
+                        aria-label="Select all filtered transactions"
+                        checked={total > 0 && selectedIds.length === total}
+                        disabled={!total || selectingAll}
+                        onChange={(event) => void toggleAllFilteredTransactions(event.target.checked)}
+                      />
+                    </th>
+                  ) : null}
                   <th>Date</th><th>Description</th><th>Amount</th><th>Category</th><th>Notes</th><th>Tax Included</th>
                 </tr>
               </thead>
               <tbody>
                 {transactions.map((transaction) => (
                   <tr key={transaction.id}>
-                    {role === "admin" ? <td data-label="Select"><input aria-label={`Select transaction ${transaction.id}`} type="checkbox" checked={selectedIds.includes(transaction.id)} onChange={() => toggleSelected(transaction.id)} /></td> : null}
+                    {role === "admin" ? <td data-label="Select"><input aria-label={`Select transaction ${transaction.id}`} type="checkbox" checked={selectedIds.includes(transaction.id)} disabled={selectingAll} onChange={() => toggleSelected(transaction.id)} /></td> : null}
                     <td data-label="Date">{transaction.transaction_date}</td>
                     <td data-label="Description">
                       <div className="transaction-description">
