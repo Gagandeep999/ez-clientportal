@@ -56,6 +56,8 @@ export function ClientWorkspacePage() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [selectingAll, setSelectingAll] = useState(false);
+  const [bulkCategoryId, setBulkCategoryId] = useState("");
+  const [bulkCategorizing, setBulkCategorizing] = useState(false);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [statusFilter, setStatusFilter] = useState("");
@@ -76,6 +78,10 @@ export function ClientWorkspacePage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const pageSize = 50;
+  const hasActiveFilters = Boolean(
+    search || statusFilter || categoryFilter || accountFilter || dateFrom || dateTo
+    || sortBy !== "transaction_date" || sortOrder !== "desc",
+  );
 
   const request = useCallback(async (path: string, init?: RequestInit) => {
     const token = await getToken();
@@ -303,6 +309,58 @@ export function ClientWorkspacePage() {
     setFilter(value);
   }
 
+  function clearTransactionFilters() {
+    setPage(1);
+    setSelectedIds([]);
+    setSearch("");
+    setStatusFilter("");
+    setCategoryFilter("");
+    setAccountFilter("");
+    setDateFrom("");
+    setDateTo("");
+    setSortBy("transaction_date");
+    setSortOrder("desc");
+  }
+
+  async function categorizeSelected() {
+    if (!selectedIds.length || !bulkCategoryId || bulkCategorizing || busy) return;
+    setBulkCategorizing(true);
+    setError(null);
+    setMessage(null);
+
+    const failedIds: number[] = [];
+    let updatedCount = 0;
+    try {
+      for (let offset = 0; offset < selectedIds.length; offset += 5) {
+        const batch = selectedIds.slice(offset, offset + 5);
+        const results = await Promise.allSettled(
+          batch.map((transactionId) => request(`/transactions/${transactionId}/category`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ category_id: Number(bulkCategoryId) }),
+          })),
+        );
+        results.forEach((result, index) => {
+          if (result.status === "fulfilled") updatedCount += 1;
+          else failedIds.push(batch[index]);
+        });
+      }
+
+      setSelectedIds(failedIds);
+      setBulkCategoryId("");
+      await loadWorkspace();
+      if (failedIds.length) {
+        setError(`Updated ${updatedCount} transaction${updatedCount === 1 ? "" : "s"}; ${failedIds.length} could not be updated. Failed transactions remain selected.`);
+      } else {
+        setMessage(`Updated ${updatedCount} transaction${updatedCount === 1 ? "" : "s"}.`);
+      }
+    } catch (categorizeError) {
+      setError(categorizeError instanceof Error ? categorizeError.message : "Unable to update selected categories.");
+    } finally {
+      setBulkCategorizing(false);
+    }
+  }
+
   async function toggleAllFilteredTransactions(checked: boolean) {
     if (!checked) {
       setSelectedIds([]);
@@ -469,76 +527,114 @@ export function ClientWorkspacePage() {
           <div className="transaction-controls">
             <label className="field">
               <span>Search description</span>
-              <input value={search} disabled={selectingAll} onChange={(event) => updateTransactionFilter(setSearch, event.target.value)} />
+              <input value={search} disabled={selectingAll || bulkCategorizing} onChange={(event) => updateTransactionFilter(setSearch, event.target.value)} />
             </label>
             <label className="field">
               <span>Classification</span>
-              <select value={statusFilter} disabled={selectingAll} onChange={(event) => updateTransactionFilter(setStatusFilter, event.target.value)}>
+              <select value={statusFilter} disabled={selectingAll || bulkCategorizing} onChange={(event) => updateTransactionFilter(setStatusFilter, event.target.value)}>
                 <option value="">All</option><option value="uncategorized">Needs category</option><option value="categorized">Categorized</option>
               </select>
             </label>
-            {role === "admin" ? (
-              <button className="button-secondary" disabled={!selectedIds.length || selectingAll} onClick={exportSelected}>
-                Export selected ({selectedIds.length})
-              </button>
-            ) : null}
+            <div className="actions">
+              {hasActiveFilters ? (
+                <button className="button-secondary" disabled={selectingAll || bulkCategorizing} onClick={clearTransactionFilters}>
+                  Clear filters
+                </button>
+              ) : null}
+              {role === "admin" ? (
+                <button className="button-secondary" disabled={!selectedIds.length || selectingAll || bulkCategorizing} onClick={exportSelected}>
+                  Export selected ({selectedIds.length})
+                </button>
+              ) : null}
+            </div>
           </div>
           <details className="secondary-controls">
             <summary>More filters</summary>
             <div className="filter-grid">
               <label className="field">
                 <span>Category</span>
-                <select value={categoryFilter} disabled={selectingAll} onChange={(event) => updateTransactionFilter(setCategoryFilter, event.target.value)}>
+                <select value={categoryFilter} disabled={selectingAll || bulkCategorizing} onChange={(event) => updateTransactionFilter(setCategoryFilter, event.target.value)}>
                   <option value="">All categories</option>
                   {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
                 </select>
               </label>
               <label className="field">
                 <span>Account</span>
-                <select value={accountFilter} disabled={selectingAll} onChange={(event) => updateTransactionFilter(setAccountFilter, event.target.value)}>
+                <select value={accountFilter} disabled={selectingAll || bulkCategorizing} onChange={(event) => updateTransactionFilter(setAccountFilter, event.target.value)}>
                   <option value="">All accounts</option>
                   {accounts.map((account) => <option key={account} value={account}>{account}</option>)}
                 </select>
               </label>
-              <label className="field"><span>From</span><input type="date" value={dateFrom} disabled={selectingAll} onChange={(event) => updateTransactionFilter(setDateFrom, event.target.value)} /></label>
-              <label className="field"><span>To</span><input type="date" value={dateTo} disabled={selectingAll} onChange={(event) => updateTransactionFilter(setDateTo, event.target.value)} /></label>
+              <label className="field"><span>From</span><input type="date" value={dateFrom} disabled={selectingAll || bulkCategorizing} onChange={(event) => updateTransactionFilter(setDateFrom, event.target.value)} /></label>
+              <label className="field"><span>To</span><input type="date" value={dateTo} disabled={selectingAll || bulkCategorizing} onChange={(event) => updateTransactionFilter(setDateTo, event.target.value)} /></label>
               <label className="field">
                 <span>Sort by</span>
-                <select value={sortBy} disabled={selectingAll} onChange={(event) => { setPage(1); setSortBy(event.target.value); }}>
+                <select value={sortBy} disabled={selectingAll || bulkCategorizing} onChange={(event) => { setPage(1); setSortBy(event.target.value); }}>
                   <option value="transaction_date">Date</option><option value="description">Description</option>
                   <option value="amount">Amount</option><option value="category">Category</option>
                 </select>
               </label>
               <label className="field">
                 <span>Order</span>
-                <select value={sortOrder} disabled={selectingAll} onChange={(event) => { setPage(1); setSortOrder(event.target.value); }}>
+                <select value={sortOrder} disabled={selectingAll || bulkCategorizing} onChange={(event) => { setPage(1); setSortOrder(event.target.value); }}>
                   <option value="desc">Descending</option><option value="asc">Ascending</option>
                 </select>
               </label>
             </div>
           </details>
+          <div className="transaction-results">
+            <span className="muted">{total} matching transaction{total === 1 ? "" : "s"}</span>
+          </div>
+          {selectedIds.length ? (
+            <div className="actions selection-controls">
+              <span className="muted">{selectedIds.length} selected</span>
+              <label className="field">
+                <span>Assign category</span>
+                <select
+                  value={bulkCategoryId}
+                  disabled={selectingAll || bulkCategorizing || busy}
+                  onChange={(event) => setBulkCategoryId(event.target.value)}
+                >
+                  <option value="">Choose a category</option>
+                  {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+                </select>
+              </label>
+              <button
+                className="button-secondary"
+                disabled={!bulkCategoryId || selectingAll || bulkCategorizing || busy}
+                onClick={categorizeSelected}
+              >
+                {bulkCategorizing ? "Updating…" : "Apply to selected"}
+              </button>
+              <button
+                className="button-secondary"
+                disabled={selectingAll || bulkCategorizing || busy}
+                onClick={() => setSelectedIds([])}
+              >
+                Clear selection
+              </button>
+            </div>
+          ) : null}
           <div className="table-wrap">
             <table className="transaction-table">
               <thead>
                 <tr>
-                  {role === "admin" ? (
-                    <th>
-                      <input
-                        type="checkbox"
-                        aria-label="Select all filtered transactions"
-                        checked={total > 0 && selectedIds.length === total}
-                        disabled={!total || selectingAll}
-                        onChange={(event) => void toggleAllFilteredTransactions(event.target.checked)}
-                      />
-                    </th>
-                  ) : null}
+                  <th>
+                    <input
+                      type="checkbox"
+                      aria-label="Select all filtered transactions"
+                      checked={total > 0 && selectedIds.length === total}
+                      disabled={!total || selectingAll || bulkCategorizing || busy}
+                      onChange={(event) => void toggleAllFilteredTransactions(event.target.checked)}
+                    />
+                  </th>
                   <th>Date</th><th>Description</th><th>Amount</th><th>Category</th><th>Notes</th><th>Tax Included</th>
                 </tr>
               </thead>
               <tbody>
                 {transactions.map((transaction) => (
                   <tr key={transaction.id}>
-                    {role === "admin" ? <td data-label="Select"><input aria-label={`Select transaction ${transaction.id}`} type="checkbox" checked={selectedIds.includes(transaction.id)} disabled={selectingAll} onChange={() => toggleSelected(transaction.id)} /></td> : null}
+                    <td data-label="Select"><input aria-label={`Select transaction ${transaction.id}`} type="checkbox" checked={selectedIds.includes(transaction.id)} disabled={selectingAll || bulkCategorizing || busy} onChange={() => toggleSelected(transaction.id)} /></td>
                     <td data-label="Date">{transaction.transaction_date}</td>
                     <td data-label="Description">
                       <div className="transaction-description">
@@ -557,7 +653,7 @@ export function ClientWorkspacePage() {
                         className="category-select"
                         aria-label={`Category for ${transaction.description}`}
                         value={transaction.category_id ?? ""}
-                        disabled={busy}
+                        disabled={busy || bulkCategorizing}
                         onChange={(event) => setCategory(transaction.id, event.target.value)}
                       >
                         <option value="">Uncategorized</option>
@@ -591,13 +687,13 @@ export function ClientWorkspacePage() {
                         type="checkbox"
                         aria-label={`Tax included for ${transaction.description}`}
                         checked={transaction.tax_included}
-                        disabled={busy}
+                        disabled={busy || bulkCategorizing}
                         onChange={(event) => setTaxIncluded(transaction.id, event.target.checked)}
                       />
                     </td>
                   </tr>
                 ))}
-                {!transactions.length ? <tr><td colSpan={role === "admin" ? 7 : 6} className="muted empty-state">No transactions match these filters.</td></tr> : null}
+                {!transactions.length ? <tr><td colSpan={7} className="muted empty-state">No transactions match these filters.</td></tr> : null}
               </tbody>
             </table>
           </div>
