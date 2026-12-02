@@ -11,12 +11,16 @@ from app.importing import fingerprint_transaction
 from app.models import (
     AuditLog,
     Category,
+    ClassificationEvent,
     ClientInvitation,
     ClientMembership,
     ClientWorkspace,
     ImportBatch,
+    ImportDraft,
+    ImportDraftRow,
     ParserProfile,
     Transaction,
+    TransactionNote,
     User,
 )
 
@@ -46,6 +50,214 @@ def test_client_cannot_access_another_workspace_transactions(api_context, overri
     response = client.get(f"/api/clients/{second.id}/transactions")
 
     assert response.status_code == 403
+
+
+def test_admin_can_delete_workspace_data_without_deleting_shared_profile(api_context, override_user):
+    client, sessions = api_context
+    with sessions() as db:
+        admin = _create_user(db, "admin", "delete-workspace-admin")
+        member = _create_user(db, "client", "delete-workspace-member")
+        workspace = ClientWorkspace(name="Workspace to delete")
+        other_workspace = ClientWorkspace(name="Workspace to keep")
+        profile = ParserProfile(name="Shared profile", configuration={"columns": {}})
+        db.add_all([workspace, other_workspace, profile])
+        db.commit()
+        db.refresh(workspace)
+        db.refresh(other_workspace)
+        db.refresh(profile)
+
+        category = Category(client_id=workspace.id, name="Food")
+        other_category = Category(client_id=other_workspace.id, name="Travel")
+        db.add_all([category, other_category, ClientMembership(user_id=member.id, client_id=workspace.id)])
+        db.flush()
+        workspace_batch = ImportBatch(
+            client_id=workspace.id,
+            uploaded_by_user_id=admin.id,
+            parser_profile_id=profile.id,
+            accepted_count=1,
+        )
+        other_batch = ImportBatch(
+            client_id=other_workspace.id,
+            uploaded_by_user_id=admin.id,
+            parser_profile_id=profile.id,
+            accepted_count=1,
+        )
+        db.add_all([workspace_batch, other_batch])
+        db.flush()
+        transaction = Transaction(
+            client_id=workspace.id,
+            import_batch_id=workspace_batch.id,
+            source_row_number=2,
+            transaction_date=date(2026, 10, 1),
+            description="Workspace transaction",
+            amount=Decimal("-5.00"),
+            fingerprint="a" * 64,
+            category_id=category.id,
+        )
+        other_transaction = Transaction(
+            client_id=other_workspace.id,
+            import_batch_id=other_batch.id,
+            source_row_number=2,
+            transaction_date=date(2026, 10, 2),
+            description="Other transaction",
+            amount=Decimal("-6.00"),
+            fingerprint="b" * 64,
+            category_id=other_category.id,
+        )
+        db.add_all([transaction, other_transaction])
+        db.flush()
+        draft = ImportDraft(
+            client_id=workspace.id,
+            parser_profile_id=profile.id,
+            created_by_user_id=admin.id,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+        )
+        invitation = ClientInvitation(
+            external_invitation_id="delete-workspace-invitation",
+            email=member.email,
+            client_id=workspace.id,
+            invited_by_user_id=admin.id,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+        )
+        db.add_all(
+            [
+                draft,
+                invitation,
+                TransactionNote(transaction_id=transaction.id, author_user_id=admin.id, body="Remove with workspace"),
+                ClassificationEvent(
+                    transaction_id=transaction.id,
+                    client_id=workspace.id,
+                    actor_user_id=admin.id,
+                    new_category_id=category.id,
+                ),
+                AuditLog(
+                    actor_user_id=admin.id,
+                    client_id=workspace.id,
+                    action="workspace.test",
+                    entity_type="client_workspace",
+                    entity_id=str(workspace.id),
+                ),
+            ]
+        )
+        db.flush()
+        db.add(
+            ImportDraftRow(
+                draft_id=draft.id,
+                row_number=1,
+                errors=[],
+                is_likely_duplicate=True,
+                duplicate_transaction_id=transaction.id,
+            )
+        )
+        db.commit()
+
+    override_user(member)
+    forbidden = client.delete(f"/api/clients/{workspace.id}")
+    assert forbidden.status_code == 403
+
+    override_user(admin)
+    deleted = client.delete(f"/api/clients/{workspace.id}")
+
+    assert deleted.status_code == 204
+    with sessions() as db:
+        assert db.query(ClientWorkspace).filter(ClientWorkspace.id == workspace.id).one_or_none() is None
+        assert db.query(Transaction).filter(Transaction.client_id == workspace.id).count() == 0
+        assert db.query(TransactionNote).filter(TransactionNote.transaction_id == transaction.id).count() == 0
+        assert db.query(ClassificationEvent).filter(ClassificationEvent.client_id == workspace.id).count() == 0
+        assert db.query(ImportBatch).filter(ImportBatch.client_id == workspace.id).count() == 0
+        assert db.query(ImportDraft).filter(ImportDraft.client_id == workspace.id).count() == 0
+        assert db.query(ImportDraftRow).filter(ImportDraftRow.draft_id == draft.id).count() == 0
+        assert db.query(Category).filter(Category.client_id == workspace.id).count() == 0
+        assert db.query(ClientMembership).filter(ClientMembership.client_id == workspace.id).count() == 0
+        assert db.query(ClientInvitation).filter(ClientInvitation.client_id == workspace.id).count() == 0
+        assert db.query(ParserProfile).filter(ParserProfile.id == profile.id).one_or_none() is not None
+        assert db.query(Transaction).filter(Transaction.id == other_transaction.id).one_or_none() is not None
+        assert db.query(ImportBatch).filter(ImportBatch.id == other_batch.id).one_or_none() is not None
+        detached_audit = db.query(AuditLog).filter(AuditLog.action == "workspace.test").one()
+        assert detached_audit.client_id is None
+        assert db.query(AuditLog).filter(AuditLog.action == "workspace.deleted").count() == 1
+
+
+def test_admin_can_delete_transaction_and_related_records(api_context, override_user):
+    client, sessions = api_context
+    with sessions() as db:
+        admin = _create_user(db, "admin", "delete-transaction-admin")
+        member = _create_user(db, "client", "delete-transaction-member")
+        workspace = ClientWorkspace(name="Delete transaction")
+        profile = ParserProfile(name="Delete transaction profile", configuration={"columns": {}})
+        db.add_all([workspace, profile])
+        db.commit()
+        db.refresh(workspace)
+        db.refresh(profile)
+        db.add(ClientMembership(user_id=member.id, client_id=workspace.id))
+        category = Category(client_id=workspace.id, name="Food")
+        db.add(category)
+        db.flush()
+        batch = ImportBatch(
+            client_id=workspace.id,
+            uploaded_by_user_id=admin.id,
+            parser_profile_id=profile.id,
+            accepted_count=1,
+        )
+        db.add(batch)
+        db.flush()
+        transaction = Transaction(
+            client_id=workspace.id,
+            import_batch_id=batch.id,
+            source_row_number=2,
+            transaction_date=date(2026, 10, 1),
+            description="Delete this transaction",
+            amount=Decimal("-5.00"),
+            fingerprint="c" * 64,
+            category_id=category.id,
+        )
+        db.add(transaction)
+        db.flush()
+        draft = ImportDraft(
+            client_id=workspace.id,
+            parser_profile_id=profile.id,
+            created_by_user_id=admin.id,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+        )
+        db.add(draft)
+        db.flush()
+        db.add_all(
+            [
+                ImportDraftRow(
+                    draft_id=draft.id,
+                    row_number=1,
+                    errors=[],
+                    is_likely_duplicate=True,
+                    duplicate_transaction_id=transaction.id,
+                ),
+                TransactionNote(transaction_id=transaction.id, author_user_id=admin.id, body="Remove with transaction"),
+                ClassificationEvent(
+                    transaction_id=transaction.id,
+                    client_id=workspace.id,
+                    actor_user_id=admin.id,
+                    new_category_id=category.id,
+                ),
+            ]
+        )
+        db.commit()
+
+    override_user(member)
+    forbidden = client.delete(f"/api/admin/transactions/{transaction.id}")
+    assert forbidden.status_code == 403
+
+    override_user(admin)
+    deleted = client.delete(f"/api/admin/transactions/{transaction.id}")
+
+    assert deleted.status_code == 204
+    with sessions() as db:
+        assert db.query(Transaction).filter(Transaction.id == transaction.id).one_or_none() is None
+        assert db.query(TransactionNote).filter(TransactionNote.transaction_id == transaction.id).count() == 0
+        assert db.query(ClassificationEvent).filter(ClassificationEvent.transaction_id == transaction.id).count() == 0
+        draft_row = db.query(ImportDraftRow).filter(ImportDraftRow.draft_id == draft.id).one()
+        assert draft_row.duplicate_transaction_id is None
+        assert db.query(ImportBatch).filter(ImportBatch.id == batch.id).one_or_none() is not None
+        audit = db.query(AuditLog).filter(AuditLog.action == "transaction.deleted").one()
+        assert audit.entity_id == str(transaction.id)
 
 
 def test_import_preview_flags_duplicate_for_explicit_review(api_context, override_user):

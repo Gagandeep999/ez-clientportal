@@ -16,6 +16,7 @@ export function PortalDashboard() {
   const [currentUser, setCurrentUser] = useState<UserInfo | null>(null);
   const [name, setName] = useState("");
   const [loading, setLoading] = useState(false);
+  const [deletingClientId, setDeletingClientId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadDashboard = useCallback(async () => {
@@ -64,6 +65,33 @@ export function PortalDashboard() {
     }
   }
 
+  async function deleteWorkspace(client: Client) {
+    const confirmed = window.confirm(
+      `Delete "${client.name}" and all of its transactions, imports, categories, memberships, and invitations? This cannot be undone. Shared parser profiles will be kept.`
+    );
+    if (!confirmed) return;
+
+    setDeletingClientId(client.id);
+    setError(null);
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Sign in to continue.");
+      const response = await fetch(`${apiBaseUrl}/clients/${client.id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.detail ?? "Unable to delete workspace.");
+      }
+      setClients((current) => current.filter((item) => item.id !== client.id));
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : "Unable to delete workspace.");
+    } finally {
+      setDeletingClientId(null);
+    }
+  }
+
   if (!isLoaded) return <main className="shell"><p>Loading sign-in…</p></main>;
   if (!isSignedIn) {
     return (
@@ -98,11 +126,23 @@ export function PortalDashboard() {
           {error ? <p className="error">{error}</p> : null}
           <div className="grid">
             {clients.map((client) => (
-              <Link className="panel workspace-card" href={`/clients/${client.id}`} key={client.id}>
-                <h2>{client.name}</h2>
-                <p className="muted">Status: {client.status}</p>
-                <span>Open workspace →</span>
-              </Link>
+              <div className="panel workspace-card" key={client.id}>
+                <Link className="workspace-card-link" href={`/clients/${client.id}`}>
+                  <h2>{client.name}</h2>
+                  <p className="muted">Status: {client.status}</p>
+                  <span>Open workspace →</span>
+                </Link>
+                {currentUser?.role === "admin" ? (
+                  <button
+                    className="button-secondary danger-button"
+                    type="button"
+                    disabled={deletingClientId !== null}
+                    onClick={() => void deleteWorkspace(client)}
+                  >
+                    {deletingClientId === client.id ? "Deleting…" : "Delete workspace"}
+                  </button>
+                ) : null}
+              </div>
             ))}
             {!clients.length && !error ? <p className="muted">No workspaces are assigned to your account.</p> : null}
           </div>

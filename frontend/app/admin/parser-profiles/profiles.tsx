@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { UserButton, useAuth } from "@clerk/nextjs";
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api";
 type ParserConfiguration = {
@@ -19,6 +20,11 @@ type Profile = { id: number; name: string; is_active: boolean; configuration: Pa
 
 export function ParserProfilesPage() {
   const { getToken } = useAuth();
+  const searchParams = useSearchParams();
+  const returnToParam = searchParams.get("returnTo");
+  const returnTo = returnToParam && /^\/clients\/\d+$/.test(returnToParam)
+    ? returnToParam
+    : null;
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [name, setName] = useState("");
   const [dateColumn, setDateColumn] = useState("Date");
@@ -191,7 +197,11 @@ export function ParserProfilesPage() {
     <main className="shell">
       <header className="topbar">
         <Link className="brand" href="/">EzPath Client Portal</Link>
-        <div className="actions"><Link className="button-secondary" href="/">Workspaces</Link><UserButton /></div>
+        <div className="actions">
+          {returnTo ? <Link className="button-secondary" href={returnTo}>Back to workspace</Link> : null}
+          <Link className="button-secondary" href="/">All workspaces</Link>
+          <UserButton />
+        </div>
       </header>
       <section className="stack">
         <div className="panel">
@@ -204,21 +214,50 @@ export function ParserProfilesPage() {
         <form className="panel stack" onSubmit={createProfile}>
           <h2>{editingProfileId === null ? "New profile" : "Edit profile"}</h2>
           <div className="grid">
-            <label className="field"><span>Profile name</span><input required value={name} onChange={(event) => setName(event.target.value)} /></label>
+            <label className="field">
+              <span>Profile name</span>
+              <input required value={name} onChange={(event) => setName(event.target.value)} />
+              <small className="muted">Suggested: td-chequing-csv-v1. Use lowercase and hyphens; avoid spaces and underscores.</small>
+            </label>
             <label className="field"><span>Header row number (0 for no header)</span><input type="number" min="0" max="100" value={headerRow} onChange={(event) => setHeaderRow(event.target.value)} /></label>
             <label className="field"><span>Rows to skip after header</span><input type="number" min="0" max="1000" value={skipRows} onChange={(event) => setSkipRows(event.target.value)} /></label>
             <label className="field"><span>Delimiter</span><input maxLength={1} required value={delimiter} onChange={(event) => setDelimiter(event.target.value)} /></label>
             <label className="field"><span>Text encoding</span><input required value={encoding} onChange={(event) => setEncoding(event.target.value)} /></label>
-            <label className="field"><span>Date format (Python strptime)</span><input required value={dateFormat} onChange={(event) => setDateFormat(event.target.value)} /></label>
-            <label className="field"><span>Date column</span><input required value={dateColumn} onChange={(event) => setDateColumn(event.target.value)} /></label>
-            <label className="field"><span>Description column</span><input required value={descriptionColumn} onChange={(event) => setDescriptionColumn(event.target.value)} /></label>
-            <label className="field"><span>Amount column (leave blank for debit/credit)</span><input value={amountColumn} onChange={(event) => setAmountColumn(event.target.value)} /></label>
-            <label className="field"><span>Debit column</span><input value={debitColumn} onChange={(event) => setDebitColumn(event.target.value)} /></label>
-            <label className="field"><span>Credit column</span><input value={creditColumn} onChange={(event) => setCreditColumn(event.target.value)} /></label>
-            <label className="field"><span>Account column (optional)</span><input value={accountColumn} onChange={(event) => setAccountColumn(event.target.value)} /></label>
+            <label className="field"><span>Preferred date format (Python strptime)</span><input required value={dateFormat} onChange={(event) => setDateFormat(event.target.value)} /></label>
+            <label className="field">
+              <span>Date column</span>
+              <input required value={dateColumn} onChange={(event) => setDateColumn(event.target.value)} />
+              <small className="muted">Enter the CSV column name or zero-based column index.</small>
+            </label>
+            <label className="field">
+              <span>Description column</span>
+              <input required value={descriptionColumn} onChange={(event) => setDescriptionColumn(event.target.value)} />
+              <small className="muted">Enter the CSV column name or zero-based column index.</small>
+            </label>
+            <label className="field">
+              <span>Amount column (leave blank for debit/credit)</span>
+              <input value={amountColumn} onChange={(event) => setAmountColumn(event.target.value)} />
+              <small className="muted">Enter the CSV column name or zero-based column index.</small>
+            </label>
+            <label className="field">
+              <span>Debit column</span>
+              <input value={debitColumn} onChange={(event) => setDebitColumn(event.target.value)} />
+              <small className="muted">Enter the CSV column name or zero-based column index.</small>
+            </label>
+            <label className="field">
+              <span>Credit column</span>
+              <input value={creditColumn} onChange={(event) => setCreditColumn(event.target.value)} />
+              <small className="muted">Enter the CSV column name or zero-based column index.</small>
+            </label>
+            <label className="field">
+              <span>Account column (optional)</span>
+              <input value={accountColumn} onChange={(event) => setAccountColumn(event.target.value)} />
+              <small className="muted">Enter the CSV column name or zero-based column index.</small>
+            </label>
             <label className="field"><span>Decimal separator</span><input maxLength={1} required value={decimalSeparator} onChange={(event) => setDecimalSeparator(event.target.value)} /></label>
             <label className="field"><span>Thousands separator (blank if none)</span><input maxLength={1} value={thousandsSeparator} onChange={(event) => setThousandsSeparator(event.target.value)} /></label>
           </div>
+          <p className="muted">The preferred format is tried first. Common formats are also detected, including YYYY-MM-DD, M/D/YYYY, Mon D YYYY, and MonDDYYYY. Slash dates default to month/day/year.</p>
           <p className="muted">Map columns by header name, or use a zero-based column index when the CSV has no header.</p>
           <div className="actions">
             <button className="button">{editingProfileId === null ? "Save parser profile" : "Save changes"}</button>

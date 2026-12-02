@@ -66,7 +66,12 @@ class ParserProfileConfiguration(BaseModel):
     encoding: str = Field(default="utf-8-sig", min_length=1, max_length=40)
     header_row_number: int = Field(default=1, ge=0, le=100)
     skip_rows_after_header: int = Field(default=0, ge=0, le=1000)
-    date_format: str = Field(default="%Y-%m-%d", min_length=1, max_length=64)
+    date_format: str = Field(
+        default="%Y-%m-%d",
+        min_length=1,
+        max_length=64,
+        description="Preferred Python strptime format; common ISO, US slash, and month-name formats are also detected.",
+    )
     decimal_separator: str = Field(default=".", min_length=1, max_length=1)
     thousands_separator: str | None = Field(default=",", max_length=1)
     columns: dict[str, str] = Field(

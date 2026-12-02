@@ -56,6 +56,27 @@ def _parse_amount(raw: str | None, config: dict[str, Any]) -> Decimal:
         raise ValueError(f"Invalid amount: {raw}") from exc
 
 
+def _parse_date(raw: str, configured_format: str) -> date:
+    supported_formats = (
+        configured_format,
+        "%Y-%m-%d",
+        "%m/%d/%Y",
+        "%b %d %Y",
+        "%B %d %Y",
+        "%b %d, %Y",
+        "%b%d%Y",
+    )
+    for date_format in dict.fromkeys(supported_formats):
+        try:
+            return datetime.strptime(raw, date_format).date()
+        except ValueError:
+            continue
+    raise ValueError(
+        f"Date {raw!r} does not match the configured format or a supported format "
+        "(YYYY-MM-DD, M/D/YYYY, Mon D YYYY, or MonDDYYYY)"
+    )
+
+
 def fingerprint_transaction(
     transaction_date: date,
     description: str,
@@ -110,7 +131,7 @@ def parse_csv(content: bytes, configuration: dict[str, Any]) -> list[ParsedRow]:
             raw_date = _cell(source_row, columns.get("transaction_date"), headers)
             if not raw_date:
                 raise ValueError("Date is missing")
-            parsed_date = datetime.strptime(raw_date, configuration.get("date_format", "%Y-%m-%d")).date()
+            parsed_date = _parse_date(raw_date, configuration.get("date_format") or "%Y-%m-%d")
         except (ValueError, IndexError) as exc:
             errors.append(str(exc))
 

@@ -186,6 +186,27 @@ export function ClientWorkspacePage() {
     }
   }
 
+  async function deleteTransaction(transaction: Transaction) {
+    const confirmed = window.confirm(
+      `Delete the transaction "${transaction.description}" dated ${transaction.transaction_date} for ${transaction.amount}? This cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await request(`/admin/transactions/${transaction.id}`, { method: "DELETE" });
+      setSelectedIds((current) => current.filter((id) => id !== transaction.id));
+      await loadWorkspace();
+      setMessage("Transaction deleted.");
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : "Unable to delete transaction.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function addNote(event: FormEvent<HTMLFormElement>, transactionId: number) {
     event.preventDefault();
     const body = notes[transactionId]?.trim();
@@ -474,7 +495,12 @@ export function ClientWorkspacePage() {
                 <button className="button" disabled={busy || !profiles.some((profile) => profile.is_active)}>
                   {busy ? "Working…" : "Preview CSV"}
                 </button>
-                <Link className="button-secondary" href="/admin/parser-profiles">Manage profiles</Link>
+                <Link
+                  className="button-secondary"
+                  href={`/admin/parser-profiles?returnTo=${encodeURIComponent(`/clients/${clientId}`)}`}
+                >
+                  Manage profiles
+                </Link>
               </form>
               {preview ? (
                 <div className="stack">
@@ -629,6 +655,7 @@ export function ClientWorkspacePage() {
                     />
                   </th>
                   <th>Date</th><th>Description</th><th>Amount</th><th>Category</th><th>Notes</th><th>Tax Included</th>
+                  {role === "admin" ? <th>Actions</th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -691,9 +718,21 @@ export function ClientWorkspacePage() {
                         onChange={(event) => setTaxIncluded(transaction.id, event.target.checked)}
                       />
                     </td>
+                    {role === "admin" ? (
+                      <td data-label="Actions">
+                        <button
+                          className="button-secondary danger-button"
+                          type="button"
+                          disabled={busy || bulkCategorizing}
+                          onClick={() => void deleteTransaction(transaction)}
+                        >
+                          Delete
+                        </button>
+                      </td>
+                    ) : null}
                   </tr>
                 ))}
-                {!transactions.length ? <tr><td colSpan={7} className="muted empty-state">No transactions match these filters.</td></tr> : null}
+                {!transactions.length ? <tr><td colSpan={role === "admin" ? 8 : 7} className="muted empty-state">No transactions match these filters.</td></tr> : null}
               </tbody>
             </table>
           </div>

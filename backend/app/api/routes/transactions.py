@@ -4,7 +4,7 @@ from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -13,6 +13,7 @@ from app.models import (
     AuditLog,
     Category,
     ClassificationEvent,
+    ImportDraftRow,
     Transaction,
     TransactionNote,
     User,
@@ -235,6 +236,39 @@ def update_transaction_category(
         .all()
     )
     return _transaction_out(transaction, category_name, notes)
+
+
+@router.delete("/admin/transactions/{transaction_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_transaction(
+    transaction_id: int,
+    db: Session = Depends(get_database),
+    current_user: User = Depends(require_admin),
+) -> Response:
+    transaction = db.query(Transaction).filter(Transaction.id == transaction_id).one_or_none()
+    if transaction is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found")
+
+    db.query(ImportDraftRow).filter(
+        ImportDraftRow.duplicate_transaction_id == transaction_id
+    ).update({ImportDraftRow.duplicate_transaction_id: None}, synchronize_session=False)
+    db.query(TransactionNote).filter(TransactionNote.transaction_id == transaction_id).delete(
+        synchronize_session=False
+    )
+    db.query(ClassificationEvent).filter(ClassificationEvent.transaction_id == transaction_id).delete(
+        synchronize_session=False
+    )
+    db.add(
+        AuditLog(
+            actor_user_id=current_user.id,
+            client_id=transaction.client_id,
+            action="transaction.deleted",
+            entity_type="transaction",
+            entity_id=str(transaction.id),
+        )
+    )
+    db.delete(transaction)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.patch("/transactions/{transaction_id}/tax-included", response_model=TransactionOut)

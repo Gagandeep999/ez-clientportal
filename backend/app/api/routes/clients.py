@@ -2,13 +2,26 @@ from datetime import datetime, timedelta, timezone
 import logging
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_database, require_admin, require_client_membership
 from app.core.config import settings
-from app.models import AuditLog, Category, CategoryTemplate, ClientMembership, ClientWorkspace, User
-from app.models import ClientInvitation
+from app.models import (
+    AuditLog,
+    Category,
+    CategoryTemplate,
+    ClientInvitation,
+    ClientMembership,
+    ClientWorkspace,
+    ClassificationEvent,
+    ImportBatch,
+    ImportDraft,
+    ImportDraftRow,
+    Transaction,
+    TransactionNote,
+    User,
+)
 from app.schemas import (
     ClientCreate,
     ClientInvitationCreate,
@@ -151,6 +164,51 @@ def create_client(
     db.commit()
     db.refresh(client)
     return client
+
+
+@router.delete("/clients/{client_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_client(
+    client_id: int,
+    db: Session = Depends(get_database),
+    current_user: User = Depends(require_admin),
+) -> Response:
+    client = db.query(ClientWorkspace).filter(ClientWorkspace.id == client_id).one_or_none()
+    if client is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    transaction_ids = db.query(Transaction.id).filter(Transaction.client_id == client_id)
+    draft_ids = db.query(ImportDraft.id).filter(ImportDraft.client_id == client_id)
+
+    db.query(ImportDraftRow).filter(
+        ImportDraftRow.duplicate_transaction_id.in_(transaction_ids)
+    ).update({ImportDraftRow.duplicate_transaction_id: None}, synchronize_session=False)
+    db.query(ImportDraftRow).filter(ImportDraftRow.draft_id.in_(draft_ids)).delete(synchronize_session=False)
+    db.query(TransactionNote).filter(TransactionNote.transaction_id.in_(transaction_ids)).delete(
+        synchronize_session=False
+    )
+    db.query(ClassificationEvent).filter(ClassificationEvent.client_id == client_id).delete(
+        synchronize_session=False
+    )
+    db.query(Transaction).filter(Transaction.client_id == client_id).delete(synchronize_session=False)
+    db.query(ImportDraft).filter(ImportDraft.client_id == client_id).delete(synchronize_session=False)
+    db.query(ImportBatch).filter(ImportBatch.client_id == client_id).delete(synchronize_session=False)
+    db.query(Category).filter(Category.client_id == client_id).delete(synchronize_session=False)
+    db.query(ClientMembership).filter(ClientMembership.client_id == client_id).delete(synchronize_session=False)
+    db.query(ClientInvitation).filter(ClientInvitation.client_id == client_id).delete(synchronize_session=False)
+    db.query(AuditLog).filter(AuditLog.client_id == client_id).update(
+        {AuditLog.client_id: None}, synchronize_session=False
+    )
+    db.delete(client)
+    db.add(
+        AuditLog(
+            actor_user_id=current_user.id,
+            action="workspace.deleted",
+            entity_type="client_workspace",
+            entity_id=str(client_id),
+        )
+    )
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/clients/{client_id}", response_model=ClientOut)
