@@ -66,7 +66,6 @@ export function ClientWorkspacePage() {
   const [sortBy, setSortBy] = useState("transaction_date");
   const [sortOrder, setSortOrder] = useState("desc");
   const [search, setSearch] = useState("");
-  const [newCategory, setNewCategory] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [notes, setNotes] = useState<Record<number, string>>({});
   const [file, setFile] = useState<File | null>(null);
@@ -196,22 +195,6 @@ export function ClientWorkspacePage() {
       await loadWorkspace();
     } catch (noteError) {
       setError(noteError instanceof Error ? noteError.message : "Unable to save note.");
-    }
-  }
-
-  async function createCategory(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError(null);
-    try {
-      await request(`/clients/${clientId}/categories`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: newCategory }),
-      });
-      setNewCategory("");
-      await loadWorkspace();
-    } catch (categoryError) {
-      setError(categoryError instanceof Error ? categoryError.message : "Unable to create category.");
     }
   }
 
@@ -377,6 +360,7 @@ export function ClientWorkspacePage() {
         <Link className="brand" href="/">EzPath Client Portal</Link>
         <div className="actions">
           <Link className="button-secondary" href="/">All workspaces</Link>
+          <Link className="button-secondary" href={`/clients/${clientId}/settings`}>Settings</Link>
           <span className="muted">{user?.primaryEmailAddress?.emailAddress}</span>
           <UserButton />
         </div>
@@ -532,16 +516,6 @@ export function ClientWorkspacePage() {
                 </select>
               </label>
             </div>
-          </details>
-          <details className="secondary-controls">
-            <summary>Manage categories</summary>
-            <form className="inline-form category-form" onSubmit={createCategory}>
-              <label className="field">
-                <span>New category</span>
-                <input value={newCategory} onChange={(event) => setNewCategory(event.target.value)} maxLength={100} required />
-              </label>
-              <button className="button-secondary">Add category</button>
-            </form>
           </details>
           <div className="table-wrap">
             <table className="transaction-table">

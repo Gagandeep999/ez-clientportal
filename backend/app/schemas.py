@@ -57,6 +57,10 @@ class CategoryCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
 
 
+class CategoryUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+
+
 class ParserProfileConfiguration(BaseModel):
     delimiter: str = Field(default=",", min_length=1, max_length=1)
     encoding: str = Field(default="utf-8-sig", min_length=1, max_length=40)

@@ -25,7 +25,7 @@ The backend uses SQLite by default for local development. Set `DATABASE_URL` to 
 
 CSV uploads are parsed in memory and are not saved as files. The normalized preview is held temporarily in the database for up to 24 hours so the administrator can review and confirm it. Expired previews are inaccessible and can be removed with `python scripts/cleanup_import_drafts.py`; run that command as a scheduled Render job in production. Invalid rows are reported and not imported. Likely duplicates are flagged for an explicit include-or-skip decision; the importer never silently discards them.
 
-Parser profiles are configured by administrators in the app. Shared category templates are copied when a workspace is created; future template changes do not overwrite existing workspaces. Transaction notes are visible to both client users and administrators. Administrators can export explicitly selected transactions only.
+Parser profiles are configured by administrators in the app. Shared category templates are copied when a workspace is created; future template changes do not overwrite existing workspaces. Workspace users can add, rename, and delete their categories from Settings; categories with transaction history cannot be deleted. Transaction notes are visible to both client users and administrators. Administrators can export explicitly selected transactions only.
 
 Administrators can use the central Workspace Access page to review workspace memberships and invitation status, including pending and expired invitations.
 

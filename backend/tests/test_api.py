@@ -183,6 +183,93 @@ def test_category_must_belong_to_transaction_workspace(api_context, override_use
     assert response.status_code == 422
 
 
+def test_workspace_member_can_manage_workspace_categories(api_context, override_user):
+    client, sessions = api_context
+    with sessions() as db:
+        user = _create_user(db, "client", "category-settings")
+        workspace = ClientWorkspace(name="Category settings")
+        db.add(workspace)
+        db.commit()
+        db.refresh(workspace)
+        db.add(ClientMembership(user_id=user.id, client_id=workspace.id))
+        db.add_all(
+            [
+                Category(client_id=workspace.id, name="Food"),
+                Category(client_id=workspace.id, name="Travel"),
+            ]
+        )
+        db.commit()
+
+    override_user(user)
+    created = client.post(
+        f"/api/clients/{workspace.id}/categories",
+        json={"name": "Health"},
+    )
+    assert created.status_code == 201
+    category_id = created.json()["id"]
+
+    updated = client.patch(
+        f"/api/clients/{workspace.id}/categories/{category_id}",
+        json={"name": "Medical"},
+    )
+    duplicate = client.patch(
+        f"/api/clients/{workspace.id}/categories/{category_id}",
+        json={"name": "Food"},
+    )
+    deleted = client.delete(f"/api/clients/{workspace.id}/categories/{category_id}")
+    category_list = client.get(f"/api/clients/{workspace.id}/categories")
+
+    assert updated.status_code == 200
+    assert updated.json()["name"] == "Medical"
+    assert duplicate.status_code == 409
+    assert deleted.status_code == 204
+    assert {item["name"] for item in category_list.json()} == {"Food", "Travel"}
+
+
+def test_workspace_category_cannot_be_deleted_after_use(api_context, override_user):
+    client, sessions = api_context
+    with sessions() as db:
+        user = _create_user(db, "client", "category-used")
+        workspace = ClientWorkspace(name="Used category")
+        profile = ParserProfile(name="Category profile", configuration={"columns": {}})
+        db.add_all([workspace, profile])
+        db.commit()
+        db.refresh(workspace)
+        db.refresh(profile)
+        db.add(ClientMembership(user_id=user.id, client_id=workspace.id))
+        category = Category(client_id=workspace.id, name="Food")
+        db.add(category)
+        db.flush()
+        batch = ImportBatch(
+            client_id=workspace.id,
+            uploaded_by_user_id=user.id,
+            parser_profile_id=profile.id,
+            accepted_count=1,
+        )
+        db.add(batch)
+        db.flush()
+        db.add(
+            Transaction(
+                client_id=workspace.id,
+                import_batch_id=batch.id,
+                source_row_number=2,
+                transaction_date=date(2026, 10, 1),
+                description="Coffee",
+                amount=Decimal("-4.25"),
+                fingerprint="f" * 64,
+                category_id=category.id,
+            )
+        )
+        db.commit()
+        db.refresh(category)
+
+    override_user(user)
+    response = client.delete(f"/api/clients/{workspace.id}/categories/{category.id}")
+
+    assert response.status_code == 409
+    assert "transaction history" in response.json()["detail"]
+
+
 def test_transaction_filters_sorting_and_workspace_progress(api_context, override_user):
     client, sessions = api_context
     with sessions() as db:
