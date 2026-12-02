@@ -1,6 +1,8 @@
 import { ClerkProvider } from "@clerk/nextjs";
 import type { Metadata } from "next";
+import Script from "next/script";
 import type { ReactNode } from "react";
+import { ThemeToggle } from "./components/ThemeToggle";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -13,8 +15,16 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
     ? <ClerkProvider>{children}</ClerkProvider>
     : children;
   return (
-    <html lang="en">
-      <body>{app}</body>
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <Script id="theme-preference" strategy="beforeInteractive">
+          {`if (localStorage.getItem("ezpath-theme") === "dark") document.documentElement.dataset.theme = "dark";`}
+        </Script>
+      </head>
+      <body>
+        <ThemeToggle />
+        {app}
+      </body>
     </html>
   );
 }

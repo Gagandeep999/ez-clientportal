@@ -77,6 +77,7 @@ export function ClientWorkspacePage() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [updatingTaxIds, setUpdatingTaxIds] = useState<number[]>([]);
   const pageSize = 50;
   const hasActiveFilters = Boolean(
     search || statusFilter || categoryFilter || accountFilter || dateFrom || dateTo
@@ -170,7 +171,14 @@ export function ClientWorkspacePage() {
   }
 
   async function setTaxIncluded(transactionId: number, taxIncluded: boolean) {
-    setBusy(true);
+    const transaction = transactions.find((item) => item.id === transactionId);
+    if (!transaction || updatingTaxIds.includes(transactionId)) return;
+
+    const previousValue = transaction.tax_included;
+    setUpdatingTaxIds((current) => [...current, transactionId]);
+    setTransactions((current) => current.map((item) => (
+      item.id === transactionId ? { ...item, tax_included: taxIncluded } : item
+    )));
     setError(null);
     try {
       await request(`/transactions/${transactionId}/tax-included`, {
@@ -178,11 +186,13 @@ export function ClientWorkspacePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ tax_included: taxIncluded }),
       });
-      await loadWorkspace();
     } catch (updateError) {
+      setTransactions((current) => current.map((item) => (
+        item.id === transactionId ? { ...item, tax_included: previousValue } : item
+      )));
       setError(updateError instanceof Error ? updateError.message : "Unable to update tax-included status.");
     } finally {
-      setBusy(false);
+      setUpdatingTaxIds((current) => current.filter((id) => id !== transactionId));
     }
   }
 
@@ -710,13 +720,16 @@ export function ClientWorkspacePage() {
                       </details>
                     </td>
                     <td data-label="Tax Included">
-                      <input
-                        type="checkbox"
-                        aria-label={`Tax included for ${transaction.description}`}
-                        checked={transaction.tax_included}
-                        disabled={busy || bulkCategorizing}
-                        onChange={(event) => setTaxIncluded(transaction.id, event.target.checked)}
-                      />
+                      <div className="tax-included-control" aria-busy={updatingTaxIds.includes(transaction.id)}>
+                        <input
+                          type="checkbox"
+                          aria-label={`Tax included for ${transaction.description}`}
+                          checked={transaction.tax_included}
+                          disabled={busy || bulkCategorizing || updatingTaxIds.includes(transaction.id)}
+                          onChange={(event) => setTaxIncluded(transaction.id, event.target.checked)}
+                        />
+                        {updatingTaxIds.includes(transaction.id) ? <span className="muted" role="status">Saving...</span> : null}
+                      </div>
                     </td>
                     {role === "admin" ? (
                       <td data-label="Actions">
