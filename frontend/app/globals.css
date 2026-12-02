@@ -118,6 +118,7 @@ td { font-size: 14px; }
 .selection-controls { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-soft); }
 .selection-controls .field { min-width: 180px; }
 .category-form { margin-top: 12px; }
+.category-control { display: grid; justify-items: center; gap: 4px; }
 .tax-included-control { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .category-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .category-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
@@ -173,6 +174,36 @@ td { font-size: 14px; }
 .access-status-pending { color: var(--status-pending-text); background: var(--status-pending-bg); }
 .access-status-accepted_without_access { color: var(--status-other-text); background: var(--status-other-bg); }
 .setup-card { max-width: 720px; margin: 12vh auto 0; }
+.profile-editor { gap: 20px; }
+.profile-editor-heading .eyebrow { margin: 0 0 6px; }
+.profile-editor-heading h2 { margin-bottom: 6px; }
+.profile-editor-heading p { margin: 0; }
+.profile-form-section { padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft); }
+.profile-section-heading { margin-bottom: 18px; }
+.profile-section-heading h3 { margin-bottom: 5px; font-size: 16px; }
+.profile-section-heading p { margin: 0; font-size: 13px; }
+.profile-field-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 20px; }
+.profile-field-grid .field { gap: 8px; color: var(--ink); font-size: 13px; }
+.profile-field-grid .field input { width: 100%; min-height: 42px; }
+.profile-field-grid .field small { font-size: 12px; font-weight: 400; line-height: 1.45; }
+.profile-name-field { grid-column: span 2; }
+.field-label-hint { color: var(--muted); font-weight: 400; }
+.profile-date-setting { display: grid; grid-template-columns: minmax(220px, .8fr) minmax(0, 1.2fr); align-items: end; gap: 18px; margin-bottom: 18px; }
+.profile-guidance { margin: 0; padding: 14px 16px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; background: var(--surface); color: var(--muted); font-size: 13px; line-height: 1.5; }
+.profile-number-grid { grid-template-columns: repeat(auto-fit, minmax(220px, 280px)); }
+.profile-form-actions { justify-content: flex-end; padding-top: 2px; }
+.profile-form-actions .button { min-width: 170px; }
+.profile-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.profile-list-heading h2 { margin-bottom: 5px; }
+.profile-list-heading p { margin: 0; }
+.profile-count { flex: 0 0 auto; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-soft); color: var(--muted); font-size: 12px; font-weight: 700; }
+.profile-list { display: grid; gap: 10px; }
+.profile-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-soft); }
+.profile-row-details { display: grid; justify-items: start; gap: 8px; min-width: 0; }
+.profile-row-details strong { overflow-wrap: anywhere; }
+.profile-row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.profile-empty { margin: 0; padding: 16px; border: 1px dashed var(--line); border-radius: 10px; }
+.profile-editor input:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
 .theme-toggle {
   position: fixed;
   right: 20px;
@@ -193,6 +224,13 @@ td { font-size: 14px; }
   .shell { padding: 18px 12px 40px; }
   .panel { padding: 17px; }
   .topbar { align-items: flex-start; }
+  .profile-field-grid { grid-template-columns: 1fr; }
+  .profile-name-field { grid-column: auto; }
+  .profile-form-section { padding: 16px; }
+  .profile-date-setting { grid-template-columns: 1fr; }
+  .profile-list-heading { align-items: flex-start; }
+  .profile-row { align-items: flex-start; flex-direction: column; }
+  .profile-row-actions { width: 100%; }
   .transaction-controls { grid-template-columns: 1fr; }
   .transaction-table { min-width: 0; }
   .transaction-table { border: 0; }
@@ -208,4 +246,8 @@ td { font-size: 14px; }
   .transaction-table td.empty-state { display: block; text-align: center; }
   .transaction-table td.empty-state::before { content: none; }
   .category-select { width: 100%; min-width: 0; }
+}
+
+@media (min-width: 641px) and (max-width: 900px) {
+  .profile-field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

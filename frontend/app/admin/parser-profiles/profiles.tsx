@@ -211,70 +211,124 @@ export function ParserProfilesPage() {
         </div>
         {error ? <p className="error">{error}</p> : null}
         {success ? <p className="success">{success}</p> : null}
-        <form className="panel stack" onSubmit={createProfile}>
-          <h2>{editingProfileId === null ? "New profile" : "Edit profile"}</h2>
-          <div className="grid">
-            <label className="field">
-              <span>Profile name</span>
-              <input required value={name} onChange={(event) => setName(event.target.value)} />
-              <small className="muted">Suggested: td-chequing-csv-v1. Use lowercase and hyphens; avoid spaces and underscores.</small>
-            </label>
-            <label className="field"><span>Header row number (0 for no header)</span><input type="number" min="0" max="100" value={headerRow} onChange={(event) => setHeaderRow(event.target.value)} /></label>
-            <label className="field"><span>Rows to skip after header</span><input type="number" min="0" max="1000" value={skipRows} onChange={(event) => setSkipRows(event.target.value)} /></label>
-            <label className="field"><span>Delimiter</span><input maxLength={1} required value={delimiter} onChange={(event) => setDelimiter(event.target.value)} /></label>
-            <label className="field"><span>Text encoding</span><input required value={encoding} onChange={(event) => setEncoding(event.target.value)} /></label>
-            <label className="field"><span>Preferred date format (Python strptime)</span><input required value={dateFormat} onChange={(event) => setDateFormat(event.target.value)} /></label>
-            <label className="field">
-              <span>Date column</span>
-              <input required value={dateColumn} onChange={(event) => setDateColumn(event.target.value)} />
-              <small className="muted">Enter the CSV column name or zero-based column index.</small>
-            </label>
-            <label className="field">
-              <span>Description column</span>
-              <input required value={descriptionColumn} onChange={(event) => setDescriptionColumn(event.target.value)} />
-              <small className="muted">Enter the CSV column name or zero-based column index.</small>
-            </label>
-            <label className="field">
-              <span>Amount column (leave blank for debit/credit)</span>
-              <input value={amountColumn} onChange={(event) => setAmountColumn(event.target.value)} />
-              <small className="muted">Enter the CSV column name or zero-based column index.</small>
-            </label>
-            <label className="field">
-              <span>Debit column</span>
-              <input value={debitColumn} onChange={(event) => setDebitColumn(event.target.value)} />
-              <small className="muted">Enter the CSV column name or zero-based column index.</small>
-            </label>
-            <label className="field">
-              <span>Credit column</span>
-              <input value={creditColumn} onChange={(event) => setCreditColumn(event.target.value)} />
-              <small className="muted">Enter the CSV column name or zero-based column index.</small>
-            </label>
-            <label className="field">
-              <span>Account column (optional)</span>
-              <input value={accountColumn} onChange={(event) => setAccountColumn(event.target.value)} />
-              <small className="muted">Enter the CSV column name or zero-based column index.</small>
-            </label>
-            <label className="field"><span>Decimal separator</span><input maxLength={1} required value={decimalSeparator} onChange={(event) => setDecimalSeparator(event.target.value)} /></label>
-            <label className="field"><span>Thousands separator (blank if none)</span><input maxLength={1} value={thousandsSeparator} onChange={(event) => setThousandsSeparator(event.target.value)} /></label>
+        <form className="panel stack profile-editor" onSubmit={createProfile}>
+          <div className="profile-editor-heading">
+            <div>
+              <p className="eyebrow">{editingProfileId === null ? "Create configuration" : "Update configuration"}</p>
+              <h2>{editingProfileId === null ? "New parser profile" : "Edit parser profile"}</h2>
+              <p className="muted">Set up how this bank’s CSV file is read and mapped into transactions.</p>
+            </div>
           </div>
-          <p className="muted">The preferred format is tried first. Common formats are also detected, including YYYY-MM-DD, M/D/YYYY, Mon D YYYY, and MonDDYYYY. Slash dates default to month/day/year.</p>
-          <p className="muted">Map columns by header name, or use a zero-based column index when the CSV has no header.</p>
-          <div className="actions">
+
+          <section className="profile-form-section">
+            <div className="profile-section-heading">
+              <h3>Profile and file format</h3>
+              <p className="muted">Identify the profile and describe the CSV structure.</p>
+            </div>
+            <div className="profile-field-grid">
+              <label className="field profile-name-field">
+                <span>Profile name</span>
+                <input required value={name} onChange={(event) => setName(event.target.value)} />
+                <small className="muted">Suggested: td-chequing-csv-v1. Use lowercase and hyphens; avoid spaces and underscores.</small>
+              </label>
+              <label className="field"><span>Header row (0 if there is no header)</span><input type="number" min="0" max="100" value={headerRow} onChange={(event) => setHeaderRow(event.target.value)} /></label>
+              <label className="field"><span>Rows to skip after header</span><input type="number" min="0" max="1000" value={skipRows} onChange={(event) => setSkipRows(event.target.value)} /></label>
+              <label className="field"><span>Delimiter</span><input maxLength={1} required value={delimiter} onChange={(event) => setDelimiter(event.target.value)} /></label>
+              <label className="field"><span>Text encoding</span><input required value={encoding} onChange={(event) => setEncoding(event.target.value)} /></label>
+            </div>
+          </section>
+
+          <section className="profile-form-section">
+            <div className="profile-section-heading">
+              <h3>Transaction columns</h3>
+              <p className="muted">Map the CSV fields the portal needs to read each transaction.</p>
+            </div>
+            <div className="profile-date-setting">
+              <label className="field">
+                <span>Preferred date format</span>
+                <input required value={dateFormat} onChange={(event) => setDateFormat(event.target.value)} />
+                <small className="muted">Python strptime format, such as %Y-%m-%d.</small>
+              </label>
+              <p className="profile-guidance">
+                This format is tried first. Common formats are also detected, including YYYY-MM-DD, M/D/YYYY, Mon D YYYY, and MonDDYYYY. Slash dates default to month/day/year.
+              </p>
+            </div>
+            <div className="profile-field-grid">
+              <label className="field">
+                <span>Date column</span>
+                <input required value={dateColumn} onChange={(event) => setDateColumn(event.target.value)} />
+                <small className="muted">Enter a CSV column name or zero-based column index.</small>
+              </label>
+              <label className="field">
+                <span>Description column</span>
+                <input required value={descriptionColumn} onChange={(event) => setDescriptionColumn(event.target.value)} />
+                <small className="muted">Enter a CSV column name or zero-based column index.</small>
+              </label>
+              <label className="field">
+                <span>Amount column <span className="field-label-hint">(or use debit and credit)</span></span>
+                <input value={amountColumn} onChange={(event) => setAmountColumn(event.target.value)} />
+                <small className="muted">Enter a CSV column name or zero-based column index.</small>
+              </label>
+              <label className="field">
+                <span>Debit column</span>
+                <input value={debitColumn} onChange={(event) => setDebitColumn(event.target.value)} />
+                <small className="muted">Enter a CSV column name or zero-based column index.</small>
+              </label>
+              <label className="field">
+                <span>Credit column</span>
+                <input value={creditColumn} onChange={(event) => setCreditColumn(event.target.value)} />
+                <small className="muted">Enter a CSV column name or zero-based column index.</small>
+              </label>
+              <label className="field">
+                <span>Account column <span className="field-label-hint">(optional)</span></span>
+                <input value={accountColumn} onChange={(event) => setAccountColumn(event.target.value)} />
+                <small className="muted">Enter a CSV column name or zero-based column index.</small>
+              </label>
+            </div>
+          </section>
+
+          <section className="profile-form-section">
+            <div className="profile-section-heading">
+              <h3>Number formatting</h3>
+              <p className="muted">Match the punctuation used for decimal and thousands values in the file.</p>
+            </div>
+            <div className="profile-field-grid profile-number-grid">
+              <label className="field"><span>Decimal separator</span><input maxLength={1} required value={decimalSeparator} onChange={(event) => setDecimalSeparator(event.target.value)} /></label>
+              <label className="field"><span>Thousands separator <span className="field-label-hint">(leave blank if none)</span></span><input maxLength={1} value={thousandsSeparator} onChange={(event) => setThousandsSeparator(event.target.value)} /></label>
+            </div>
+          </section>
+
+          <div className="actions profile-form-actions">
             <button className="button">{editingProfileId === null ? "Save parser profile" : "Save changes"}</button>
             {editingProfileId !== null ? <button className="button-secondary" type="button" onClick={cancelEditing}>Cancel</button> : null}
           </div>
         </form>
         <section className="panel stack">
-          <h2>Existing profiles</h2>
+          <div className="profile-list-heading">
+            <div>
+              <h2>Existing profiles</h2>
+              <p className="muted">Manage the parser configurations available for transaction imports.</p>
+            </div>
+            <span className="profile-count">{profiles.length} {profiles.length === 1 ? "profile" : "profiles"}</span>
+          </div>
+          <div className="profile-list">
           {profiles.map((profile) => (
-            <div className="actions" key={profile.id}>
-              <strong>{profile.name}</strong><span className="muted">{profile.is_active ? "Active" : "Inactive"}</span>
-              <button className="button-secondary" type="button" onClick={() => editProfile(profile)}>Edit</button>
-              <button className="button-secondary" onClick={() => toggleActive(profile)}>{profile.is_active ? "Disable" : "Enable"}</button>
-              <button className="button-secondary" type="button" onClick={() => deleteProfile(profile)}>Delete</button>
+            <div className="profile-row" key={profile.id}>
+              <div className="profile-row-details">
+                <strong>{profile.name}</strong>
+                <span className={`access-status ${profile.is_active ? "access-status-active" : "access-status-inactive"}`}>
+                  {profile.is_active ? "Active" : "Inactive"}
+                </span>
+              </div>
+              <div className="profile-row-actions">
+                <button className="button-secondary" type="button" onClick={() => editProfile(profile)}>Edit</button>
+                <button className="button-secondary" type="button" onClick={() => toggleActive(profile)}>{profile.is_active ? "Disable" : "Enable"}</button>
+                <button className="button-secondary danger-button" type="button" onClick={() => deleteProfile(profile)}>Delete</button>
+              </div>
             </div>
           ))}
-          {!profiles.length ? <p className="muted">No parser profiles yet.</p> : null}
+          {!profiles.length ? <p className="muted profile-empty">No parser profiles yet. Create one above to get started.</p> : null}
+          </div>
         </section>
       </section>
     </main>

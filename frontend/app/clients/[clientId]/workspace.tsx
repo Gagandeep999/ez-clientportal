@@ -7,7 +7,7 @@ import { useParams } from "next/navigation";
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api";
 
-type Note = { id: number; body: string; created_at: string };
+type Note = { id: number; body: string; created_at: string; temporaryId?: string; pending?: boolean };
 type Transaction = {
   id: number;
   client_id: number;
@@ -77,7 +77,9 @@ export function ClientWorkspacePage() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [updatingCategoryIds, setUpdatingCategoryIds] = useState<number[]>([]);
   const [updatingTaxIds, setUpdatingTaxIds] = useState<number[]>([]);
+  const [savingNoteIds, setSavingNoteIds] = useState<number[]>([]);
   const pageSize = 50;
   const hasActiveFilters = Boolean(
     search || statusFilter || categoryFilter || accountFilter || dateFrom || dateTo
@@ -154,19 +156,58 @@ export function ClientWorkspacePage() {
   }, [isLoaded, loadWorkspace]);
 
   async function setCategory(transactionId: number, categoryId: string) {
-    setBusy(true);
+    const transaction = transactions.find((item) => item.id === transactionId);
+    if (!transaction || updatingCategoryIds.includes(transactionId)) return;
+
+    const previousCategoryId = transaction.category_id;
+    const previousCategoryName = transaction.category_name;
+    const nextCategoryId = categoryId ? Number(categoryId) : null;
+    if (previousCategoryId === nextCategoryId) return;
+    const nextCategoryName = categories.find((item) => item.id === nextCategoryId)?.name ?? null;
+    const progressDelta = Number(nextCategoryId !== null) - Number(previousCategoryId !== null);
+    setUpdatingCategoryIds((current) => [...current, transactionId]);
+    setTransactions((current) => current.map((item) => (
+      item.id === transactionId
+        ? { ...item, category_id: nextCategoryId, category_name: nextCategoryName }
+        : item
+    )));
+    if (progressDelta) {
+      setProgress((current) => ({
+        ...current,
+        categorized: current.categorized + progressDelta,
+        remaining: current.remaining - progressDelta,
+      }));
+    }
     setError(null);
     try {
       await request(`/transactions/${transactionId}/category`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ category_id: categoryId ? Number(categoryId) : null }),
+        body: JSON.stringify({ category_id: nextCategoryId }),
       });
-      await loadWorkspace();
     } catch (updateError) {
+      setTransactions((current) => current.map((item) => (
+        item.id === transactionId
+          ? { ...item, category_id: previousCategoryId, category_name: previousCategoryName }
+          : item
+      )));
+      if (progressDelta) {
+        setProgress((current) => ({
+          ...current,
+          categorized: current.categorized - progressDelta,
+          remaining: current.remaining + progressDelta,
+        }));
+      }
       setError(updateError instanceof Error ? updateError.message : "Unable to save category.");
+      return;
     } finally {
-      setBusy(false);
+      setUpdatingCategoryIds((current) => current.filter((id) => id !== transactionId));
+    }
+
+    if (categoryFilter || statusFilter || sortBy === "category") {
+      loadWorkspace().catch((loadError: unknown) => {
+        setError(loadError instanceof Error ? loadError.message : "Unable to refresh transactions.");
+      });
     }
   }
 
@@ -220,18 +261,43 @@ export function ClientWorkspacePage() {
   async function addNote(event: FormEvent<HTMLFormElement>, transactionId: number) {
     event.preventDefault();
     const body = notes[transactionId]?.trim();
-    if (!body) return;
+    if (!body || savingNoteIds.includes(transactionId)) return;
+
+    const temporaryId = crypto.randomUUID();
+    const optimisticNote: Note = {
+      id: 0,
+      body,
+      created_at: new Date().toISOString(),
+      temporaryId,
+      pending: true,
+    };
+    setSavingNoteIds((current) => [...current, transactionId]);
+    setTransactions((current) => current.map((item) => (
+      item.id === transactionId ? { ...item, notes: [...item.notes, optimisticNote] } : item
+    )));
     setError(null);
     try {
-      await request(`/transactions/${transactionId}/notes`, {
+      const response = await request(`/transactions/${transactionId}/notes`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ body }),
       });
+      const savedNote: Note = await response.json();
+      setTransactions((current) => current.map((item) => (
+        item.id === transactionId
+          ? { ...item, notes: item.notes.map((note) => note.temporaryId === temporaryId ? savedNote : note) }
+          : item
+      )));
       setNotes((current) => ({ ...current, [transactionId]: "" }));
-      await loadWorkspace();
     } catch (noteError) {
+      setTransactions((current) => current.map((item) => (
+        item.id === transactionId
+          ? { ...item, notes: item.notes.filter((note) => note.temporaryId !== temporaryId) }
+          : item
+      )));
       setError(noteError instanceof Error ? noteError.message : "Unable to save note.");
+    } finally {
+      setSavingNoteIds((current) => current.filter((id) => id !== transactionId));
     }
   }
 
@@ -686,24 +752,30 @@ export function ClientWorkspacePage() {
                       {transaction.amount}
                     </td>
                     <td data-label="Category">
-                      <select
-                        className="category-select"
-                        aria-label={`Category for ${transaction.description}`}
-                        value={transaction.category_id ?? ""}
-                        disabled={busy || bulkCategorizing}
-                        onChange={(event) => setCategory(transaction.id, event.target.value)}
-                      >
-                        <option value="">Uncategorized</option>
-                        {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
-                      </select>
+                      <div className="category-control" aria-busy={updatingCategoryIds.includes(transaction.id)}>
+                        <select
+                          className="category-select"
+                          aria-label={`Category for ${transaction.description}`}
+                          value={transaction.category_id ?? ""}
+                          disabled={busy || bulkCategorizing || updatingCategoryIds.includes(transaction.id)}
+                          onChange={(event) => setCategory(transaction.id, event.target.value)}
+                        >
+                          <option value="">Uncategorized</option>
+                          {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+                        </select>
+                        {updatingCategoryIds.includes(transaction.id) ? <span className="muted" role="status">Saving...</span> : null}
+                      </div>
                     </td>
                     <td data-label="Notes">
                       <details className="transaction-notes">
                         <summary>{transaction.notes.length ? `View notes (${transaction.notes.length})` : "View / add"}</summary>
                         <div className="transaction-notes-content">
                           {transaction.notes.map((note) => (
-                            <div className="note" key={note.id}>
-                              <span>{note.body}</span><small>{new Date(note.created_at).toLocaleString()}</small>
+                            <div className="note" key={note.temporaryId ?? note.id}>
+                              <span>{note.body}</span>
+                              <small>
+                                {note.pending ? "Saving..." : new Date(note.created_at).toLocaleString()}
+                              </small>
                             </div>
                           ))}
                           <form className="inline-form note-form" onSubmit={(event) => addNote(event, transaction.id)}>
@@ -711,10 +783,13 @@ export function ClientWorkspacePage() {
                               aria-label={`Add note to transaction ${transaction.id}`}
                               placeholder="Add a note"
                               value={notes[transaction.id] ?? ""}
+                              disabled={savingNoteIds.includes(transaction.id)}
                               onChange={(event) => setNotes((current) => ({ ...current, [transaction.id]: event.target.value }))}
                               maxLength={5000}
                             />
-                            <button className="button-secondary">Add</button>
+                            <button className="button-secondary" disabled={savingNoteIds.includes(transaction.id)}>
+                              {savingNoteIds.includes(transaction.id) ? "Saving…" : "Add"}
+                            </button>
                           </form>
                         </div>
                       </details>
