@@ -61,7 +61,7 @@ def test_client_cannot_access_another_workspace_transactions(api_context, overri
         db.commit()
         db.refresh(first)
         db.refresh(second)
-        db.add(ClientMembership(user_id=user.id, client_id=first.id))
+        db.add(ClientMembership(user_id=user.id, workspace_id=first.id))
         db.commit()
 
     override_user(user)
@@ -98,7 +98,7 @@ def test_admin_can_delete_workspace_data_and_its_profiles(api_context, override_
 
         category = Category(client_id=workspace.id, name="Food")
         other_category = Category(client_id=other_workspace.id, name="Travel")
-        db.add_all([category, other_category, ClientMembership(user_id=member.id, client_id=workspace.id)])
+        db.add_all([category, other_category, ClientMembership(user_id=member.id, workspace_id=workspace.id)])
         db.flush()
         workspace_batch = ImportBatch(
             client_id=workspace.id,
@@ -198,7 +198,7 @@ def test_admin_can_delete_workspace_data_and_its_profiles(api_context, override_
         assert db.query(ImportDraft).filter(ImportDraft.client_id == workspace.id).count() == 0
         assert db.query(ImportDraftRow).filter(ImportDraftRow.draft_id == draft.id).count() == 0
         assert db.query(Category).filter(Category.client_id == workspace.id).count() == 0
-        assert db.query(ClientMembership).filter(ClientMembership.client_id == workspace.id).count() == 0
+        assert db.query(ClientMembership).filter(ClientMembership.workspace_id == workspace.id).count() == 0
         assert db.query(ClientInvitation).filter(ClientInvitation.client_id == workspace.id).count() == 0
         assert db.query(ParserProfile).filter(ParserProfile.id == profile.id).one_or_none() is None
         assert db.query(ParserProfile).filter(ParserProfile.id == other_profile.id).one_or_none() is not None
@@ -226,7 +226,7 @@ def test_admin_can_delete_transaction_and_related_records(api_context, override_
         db.add(profile)
         db.commit()
         db.refresh(profile)
-        db.add(ClientMembership(user_id=member.id, client_id=workspace.id))
+        db.add(ClientMembership(user_id=member.id, workspace_id=workspace.id))
         category = Category(client_id=workspace.id, name="Food")
         db.add(category)
         db.flush()
@@ -409,7 +409,7 @@ def test_category_must_belong_to_transaction_workspace(api_context, override_use
         db.refresh(first)
         db.refresh(second)
         db.refresh(profile)
-        db.add(ClientMembership(user_id=user.id, client_id=first.id))
+        db.add(ClientMembership(user_id=user.id, workspace_id=first.id))
         first_category = Category(client_id=first.id, name="Food")
         other_category = Category(client_id=second.id, name="Travel")
         db.add_all([first_category, other_category])
@@ -454,7 +454,7 @@ def test_workspace_member_can_manage_workspace_categories(api_context, override_
         db.add(workspace)
         db.commit()
         db.refresh(workspace)
-        db.add(ClientMembership(user_id=user.id, client_id=workspace.id))
+        db.add(ClientMembership(user_id=user.id, workspace_id=workspace.id))
         db.add_all(
             [
                 Category(client_id=workspace.id, name="Food"),
@@ -505,7 +505,7 @@ def test_workspace_category_cannot_be_deleted_after_use(api_context, override_us
         db.add(profile)
         db.commit()
         db.refresh(profile)
-        db.add(ClientMembership(user_id=user.id, client_id=workspace.id))
+        db.add(ClientMembership(user_id=user.id, workspace_id=workspace.id))
         category = Category(client_id=workspace.id, name="Food")
         db.add(category)
         db.flush()
@@ -551,7 +551,7 @@ def test_transaction_filters_sorting_and_workspace_progress(api_context, overrid
         db.add(profile)
         db.commit()
         db.refresh(profile)
-        db.add(ClientMembership(user_id=user.id, client_id=workspace.id))
+        db.add(ClientMembership(user_id=user.id, workspace_id=workspace.id))
         category = Category(client_id=workspace.id, name="Food")
         db.add(category)
         batch = ImportBatch(
@@ -763,7 +763,7 @@ def test_workspace_member_can_update_tax_included_flag(api_context, override_use
         db.add(profile)
         db.commit()
         db.refresh(profile)
-        db.add(ClientMembership(user_id=user.id, client_id=workspace.id))
+        db.add(ClientMembership(user_id=user.id, workspace_id=workspace.id))
         batch = ImportBatch(
             client_id=workspace.id,
             uploaded_by_user_id=user.id,
@@ -871,9 +871,9 @@ def test_invitation_provisioning_deduplicates_workspace_memberships(api_context,
     with sessions() as db:
         user = auth_deps._provision_from_accepted_invitation("clerk-subject-client", db)
         memberships = (
-            db.query(ClientMembership.client_id)
+            db.query(ClientMembership.workspace_id)
             .filter(ClientMembership.user_id == user.id)
-            .order_by(ClientMembership.client_id)
+            .order_by(ClientMembership.workspace_id)
             .all()
         )
         accepted_invitations = db.query(ClientInvitation).filter(ClientInvitation.accepted_at.is_not(None)).count()
@@ -893,7 +893,7 @@ def test_admin_workspace_access_overview_groups_invites_and_shows_members(api_co
         db.commit()
         db.refresh(active_workspace)
         db.refresh(pending_workspace)
-        membership = ClientMembership(user_id=member.id, client_id=active_workspace.id)
+        membership = ClientMembership(user_id=member.id, workspace_id=active_workspace.id)
         db.add(membership)
         db.flush()
         accepted_at = datetime.now(timezone.utc)

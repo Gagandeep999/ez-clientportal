@@ -55,23 +55,25 @@ class ClientWorkspace(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
 
-    memberships: Mapped[list[ClientMembership]] = relationship(back_populates="client", cascade="all, delete-orphan")
+    memberships: Mapped[list[ClientMembership]] = relationship(
+        back_populates="workspace", cascade="all, delete-orphan"
+    )
     categories: Mapped[list[Category]] = relationship(back_populates="client", cascade="all, delete-orphan")
 
 
 class ClientMembership(Base):
     __tablename__ = "client_memberships"
-    __table_args__ = (UniqueConstraint("user_id", "client_id", name="uq_membership_user_client"),)
+    __table_args__ = (UniqueConstraint("user_id", "workspace_id", name="uq_membership_user_client"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    client_id: Mapped[int] = mapped_column(
+    workspace_id: Mapped[int] = mapped_column(
         ForeignKey("client_workspaces.id", ondelete="CASCADE"), nullable=False, index=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
 
     user: Mapped[User] = relationship(back_populates="memberships")
-    client: Mapped[ClientWorkspace] = relationship(back_populates="memberships")
+    workspace: Mapped[ClientWorkspace] = relationship(back_populates="memberships")
 
 
 class ClientInvitation(Base):

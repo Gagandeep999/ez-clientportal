@@ -67,7 +67,7 @@ def list_workspace_access(
     membership_rows = (
         db.query(ClientMembership, User, ClientWorkspace)
         .join(User, ClientMembership.user_id == User.id)
-        .join(ClientWorkspace, ClientMembership.client_id == ClientWorkspace.id)
+        .join(ClientWorkspace, ClientMembership.workspace_id == ClientWorkspace.id)
         .order_by(ClientWorkspace.name.asc(), User.email.asc())
         .all()
     )
@@ -219,7 +219,7 @@ def delete_client(
     db.query(ImportBatch).filter(ImportBatch.client_id == client_id).delete(synchronize_session=False)
     db.query(ParserProfile).filter(ParserProfile.client_id == client_id).delete(synchronize_session=False)
     db.query(Category).filter(Category.client_id == client_id).delete(synchronize_session=False)
-    db.query(ClientMembership).filter(ClientMembership.client_id == client_id).delete(synchronize_session=False)
+    db.query(ClientMembership).filter(ClientMembership.workspace_id == client_id).delete(synchronize_session=False)
     db.query(ClientInvitation).filter(ClientInvitation.client_id == client_id).delete(synchronize_session=False)
     db.query(AuditLog).filter(AuditLog.client_id == client_id).update(
         {AuditLog.client_id: None}, synchronize_session=False

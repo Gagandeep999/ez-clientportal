@@ -122,11 +122,11 @@ def _provision_from_accepted_invitation(subject: str, db: Session) -> User:
     user = User(external_subject=subject, email=email, role="client")
     db.add(user)
     db.flush()
-    membership_client_ids: set[int] = set()
+    membership_workspace_ids: set[int] = set()
     for invitation in invitations:
-        if invitation.client_id not in membership_client_ids:
-            db.add(ClientMembership(user_id=user.id, client_id=invitation.client_id))
-            membership_client_ids.add(invitation.client_id)
+        if invitation.client_id not in membership_workspace_ids:
+            db.add(ClientMembership(user_id=user.id, workspace_id=invitation.client_id))
+            membership_workspace_ids.add(invitation.client_id)
         invitation.accepted_at = now
     db.commit()
     db.refresh(user)
@@ -144,7 +144,7 @@ def require_client_membership(client_id: int, db: Session, user: User) -> None:
         return
     membership = (
         db.query(ClientMembership.id)
-        .filter(ClientMembership.user_id == user.id, ClientMembership.client_id == client_id)
+        .filter(ClientMembership.user_id == user.id, ClientMembership.workspace_id == client_id)
         .first()
     )
     if membership is None:

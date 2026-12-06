@@ -67,6 +67,24 @@ def upgrade() -> None:
             .values(workspace_code=_new_code(used_codes))
         )
 
+    legacy_name_constraint = next(
+        (
+            constraint
+            for constraint in sa.inspect(bind).get_unique_constraints("parser_profiles")
+            if constraint.get("column_names") == ["name"]
+        ),
+        None,
+    )
+    with op.batch_alter_table(
+        "parser_profiles",
+        naming_convention={"uq": "uq_%(table_name)s_%(column_0_name)s"},
+    ) as batch_op:
+        if legacy_name_constraint is not None:
+            batch_op.drop_constraint(
+                legacy_name_constraint.get("name") or "uq_parser_profiles_name",
+                type_="unique",
+            )
+
     old_profiles = bind.execute(
         sa.select(
             profile_table.c.id,
@@ -134,7 +152,6 @@ def upgrade() -> None:
         "parser_profiles",
         naming_convention={"uq": "uq_%(table_name)s_%(column_0_name)s"},
     ) as batch_op:
-        batch_op.drop_constraint("uq_parser_profiles_name", type_="unique")
         batch_op.alter_column("client_id", existing_type=sa.Integer(), nullable=False)
         batch_op.create_foreign_key(
             "fk_parser_profiles_client_id_client_workspaces",
