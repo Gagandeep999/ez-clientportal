@@ -48,6 +48,7 @@ export function ClientWorkspacePage() {
   const { getToken, isLoaded } = useAuth();
   const { user } = useUser();
   const [clientName, setClientName] = useState("");
+  const [workspaceCode, setWorkspaceCode] = useState("");
   const [role, setRole] = useState<string | null>(null);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -133,13 +134,14 @@ export function ClientWorkspacePage() {
     const accountList: string[] = await accountResponse.json();
     setRole(me.role);
     setClientName(client.name);
+    setWorkspaceCode(client.workspace_code);
     setCategories(categoryList);
     setTransactions(transactionPage.items);
     setTotal(transactionPage.total);
     setProgress(progressData);
     setAccounts(accountList);
     if (me.role === "admin") {
-      const profilesResponse = await request("/admin/parser-profiles");
+      const profilesResponse = await request(`/admin/parser-profiles?client_id=${encodeURIComponent(clientId)}`);
       const availableProfiles: Profile[] = await profilesResponse.json();
       setProfiles(availableProfiles);
       setProfileId((current) => current || String(availableProfiles.find((item) => item.is_active)?.id ?? ""));
@@ -524,6 +526,7 @@ export function ClientWorkspacePage() {
         <div className="panel">
           <p className="eyebrow">Client workspace</p>
           <h1>{clientName || "Transactions"}</h1>
+          <p className="muted">Workspace code: {workspaceCode}</p>
           <div className="stat-row">
             <div className="stat"><strong>{progress.total}</strong><span>Total transactions</span></div>
             <div className="stat"><strong>{progress.categorized}</strong><span>Categorized</span></div>
@@ -573,7 +576,7 @@ export function ClientWorkspacePage() {
                 </button>
                 <Link
                   className="button-secondary"
-                  href={`/admin/parser-profiles?returnTo=${encodeURIComponent(`/clients/${clientId}`)}`}
+                  href={`/admin/parser-profiles?clientId=${encodeURIComponent(clientId)}&returnTo=${encodeURIComponent(`/clients/${clientId}`)}`}
                 >
                   Manage profiles
                 </Link>

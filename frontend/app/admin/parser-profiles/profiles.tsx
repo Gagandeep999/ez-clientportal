@@ -16,7 +16,8 @@ type ParserConfiguration = {
   thousands_separator?: string | null;
   columns?: Record<string, string>;
 };
-type Profile = { id: number; name: string; is_active: boolean; configuration: ParserConfiguration };
+type Workspace = { id: number; name: string; workspace_code: string };
+type Profile = { id: number; client_id: number; name: string; is_active: boolean; configuration: ParserConfiguration };
 
 export function ParserProfilesPage() {
   const { getToken } = useAuth();
@@ -25,7 +26,10 @@ export function ParserProfilesPage() {
   const returnTo = returnToParam && /^\/clients\/\d+$/.test(returnToParam)
     ? returnToParam
     : null;
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [selectedClientId, setSelectedClientId] = useState(searchParams.get("clientId") ?? "");
   const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [copyTargets, setCopyTargets] = useState<Record<number, string>>({});
   const [name, setName] = useState("");
   const [dateColumn, setDateColumn] = useState("Date");
   const [descriptionColumn, setDescriptionColumn] = useState("Description");
@@ -61,9 +65,25 @@ export function ParserProfilesPage() {
   }, [getToken]);
 
   const loadProfiles = useCallback(async () => {
-    const response = await request("/admin/parser-profiles");
+    if (!selectedClientId) {
+      setProfiles([]);
+      return;
+    }
+    const response = await request(`/admin/parser-profiles?client_id=${encodeURIComponent(selectedClientId)}`);
     setProfiles(await response.json());
-  }, [request]);
+  }, [request, selectedClientId]);
+
+  useEffect(() => {
+    request("/clients")
+      .then(async (response) => {
+        const availableWorkspaces: Workspace[] = await response.json();
+        setWorkspaces(availableWorkspaces);
+        if (!selectedClientId && availableWorkspaces.length) {
+          setSelectedClientId(String(availableWorkspaces[0].id));
+        }
+      })
+      .catch((loadError: unknown) => setError(loadError instanceof Error ? loadError.message : "Unable to load workspaces."));
+  }, [request, selectedClientId]);
 
   useEffect(() => {
     // Initial profile fetch updates component state after the request completes.
@@ -90,6 +110,7 @@ export function ParserProfilesPage() {
         method: isEditing ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          ...(!isEditing ? { client_id: Number(selectedClientId) } : {}),
           name,
           configuration: {
             delimiter,
@@ -122,6 +143,25 @@ export function ParserProfilesPage() {
       await loadProfiles();
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Unable to save parser profile.");
+    }
+  }
+
+  async function copyProfile(profile: Profile) {
+    const targetClientId = copyTargets[profile.id];
+    if (!targetClientId) return;
+    setError(null);
+    setSuccess(null);
+    try {
+      await request(`/admin/parser-profiles/${profile.id}/copy`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ client_id: Number(targetClientId) }),
+      });
+      const target = workspaces.find((workspace) => String(workspace.id) === targetClientId);
+      setCopyTargets((current) => ({ ...current, [profile.id]: "" }));
+      setSuccess(`Copied "${profile.name}" to ${target?.name ?? "the destination workspace"}.`);
+    } catch (copyError) {
+      setError(copyError instanceof Error ? copyError.message : "Unable to copy parser profile.");
     }
   }
 
@@ -207,10 +247,30 @@ export function ParserProfilesPage() {
         <div className="panel">
           <p className="eyebrow">Administrator configuration</p>
           <h1>CSV parser profiles</h1>
-          <p className="muted">Map each bank CSV’s columns to the generic transaction parser. Profiles can be disabled without losing their import history.</p>
+          <p className="muted">Manage workspace-specific bank CSV mappings. Copy a profile to another workspace to give it an independent configuration.</p>
         </div>
         {error ? <p className="error">{error}</p> : null}
         {success ? <p className="success">{success}</p> : null}
+        <section className="panel">
+          <label className="field">
+            <span>Workspace</span>
+            <select
+              value={selectedClientId}
+              onChange={(event) => {
+                cancelEditing();
+                setSelectedClientId(event.target.value);
+              }}
+              required
+            >
+              <option value="">Select a workspace</option>
+              {workspaces.map((workspace) => (
+                <option key={workspace.id} value={workspace.id}>
+                  {workspace.name} ({workspace.workspace_code})
+                </option>
+              ))}
+            </select>
+          </label>
+        </section>
         <form className="panel stack profile-editor" onSubmit={createProfile}>
           <div className="profile-editor-heading">
             <div>
@@ -299,7 +359,7 @@ export function ParserProfilesPage() {
           </section>
 
           <div className="actions profile-form-actions">
-            <button className="button">{editingProfileId === null ? "Save parser profile" : "Save changes"}</button>
+            <button className="button" disabled={!selectedClientId}>{editingProfileId === null ? "Save parser profile" : "Save changes"}</button>
             {editingProfileId !== null ? <button className="button-secondary" type="button" onClick={cancelEditing}>Cancel</button> : null}
           </div>
         </form>
@@ -324,6 +384,24 @@ export function ParserProfilesPage() {
                 <button className="button-secondary" type="button" onClick={() => editProfile(profile)}>Edit</button>
                 <button className="button-secondary" type="button" onClick={() => toggleActive(profile)}>{profile.is_active ? "Disable" : "Enable"}</button>
                 <button className="button-secondary danger-button" type="button" onClick={() => deleteProfile(profile)}>Delete</button>
+                <select
+                  aria-label={`Copy ${profile.name} to workspace`}
+                  value={copyTargets[profile.id] ?? ""}
+                  onChange={(event) => setCopyTargets((current) => ({ ...current, [profile.id]: event.target.value }))}
+                >
+                  <option value="">Copy to workspace…</option>
+                  {workspaces.filter((workspace) => String(workspace.id) !== selectedClientId).map((workspace) => (
+                    <option key={workspace.id} value={workspace.id}>{workspace.name} ({workspace.workspace_code})</option>
+                  ))}
+                </select>
+                <button
+                  className="button-secondary"
+                  type="button"
+                  disabled={!copyTargets[profile.id]}
+                  onClick={() => void copyProfile(profile)}
+                >
+                  Copy
+                </button>
               </div>
             </div>
           ))}

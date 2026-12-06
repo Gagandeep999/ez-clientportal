@@ -3,6 +3,7 @@ import logging
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_database, require_admin, require_client_membership
@@ -18,9 +19,11 @@ from app.models import (
     ImportBatch,
     ImportDraft,
     ImportDraftRow,
+    ParserProfile,
     Transaction,
     TransactionNote,
     User,
+    new_workspace_code,
 )
 from app.schemas import (
     ClientCreate,
@@ -144,11 +147,33 @@ def create_client(
     db: Session = Depends(get_database),
     current_user: User = Depends(require_admin),
 ) -> ClientWorkspace:
-    client = ClientWorkspace(name=payload.name.strip())
-    if not client.name:
+    client_name = payload.name.strip()
+    if not client_name:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Workspace name is required")
-    db.add(client)
-    db.flush()
+
+    client = None
+    for _ in range(32):
+        workspace_code = new_workspace_code()
+        try:
+            with db.begin_nested():
+                client = ClientWorkspace(name=client_name, workspace_code=workspace_code)
+                db.add(client)
+                db.flush()
+            break
+        except IntegrityError:
+            code_exists = (
+                db.query(ClientWorkspace.id)
+                .filter(ClientWorkspace.workspace_code == workspace_code)
+                .first()
+            )
+            if code_exists is None:
+                raise
+    if client is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not allocate a unique workspace code; try again",
+        )
+
     templates = db.query(CategoryTemplate).filter(CategoryTemplate.is_active.is_(True)).order_by(CategoryTemplate.name).all()
     for template in templates:
         db.add(Category(client_id=client.id, name=template.name))
@@ -192,6 +217,7 @@ def delete_client(
     db.query(Transaction).filter(Transaction.client_id == client_id).delete(synchronize_session=False)
     db.query(ImportDraft).filter(ImportDraft.client_id == client_id).delete(synchronize_session=False)
     db.query(ImportBatch).filter(ImportBatch.client_id == client_id).delete(synchronize_session=False)
+    db.query(ParserProfile).filter(ParserProfile.client_id == client_id).delete(synchronize_session=False)
     db.query(Category).filter(Category.client_id == client_id).delete(synchronize_session=False)
     db.query(ClientMembership).filter(ClientMembership.client_id == client_id).delete(synchronize_session=False)
     db.query(ClientInvitation).filter(ClientInvitation.client_id == client_id).delete(synchronize_session=False)

@@ -33,6 +33,24 @@ def _create_user(db, role: str, suffix: str) -> User:
     return user
 
 
+def test_admin_workspace_creation_assigns_unique_three_character_codes(api_context, override_user):
+    client, sessions = api_context
+    with sessions() as db:
+        admin = _create_user(db, "admin", "workspace-code-admin")
+
+    override_user(admin)
+    first = client.post("/api/clients", json={"name": "First workspace"})
+    second = client.post("/api/clients", json={"name": "Second workspace"})
+
+    assert first.status_code == 201
+    assert second.status_code == 201
+    first_code = first.json()["workspace_code"]
+    second_code = second.json()["workspace_code"]
+    assert len(first_code) == 3
+    assert first_code.isalnum() and first_code == first_code.upper()
+    assert second_code != first_code
+
+
 def test_client_cannot_access_another_workspace_transactions(api_context, override_user):
     client, sessions = api_context
     with sessions() as db:
@@ -52,19 +70,31 @@ def test_client_cannot_access_another_workspace_transactions(api_context, overri
     assert response.status_code == 403
 
 
-def test_admin_can_delete_workspace_data_without_deleting_shared_profile(api_context, override_user):
+def test_admin_can_delete_workspace_data_and_its_profiles(api_context, override_user):
     client, sessions = api_context
     with sessions() as db:
         admin = _create_user(db, "admin", "delete-workspace-admin")
         member = _create_user(db, "client", "delete-workspace-member")
         workspace = ClientWorkspace(name="Workspace to delete")
         other_workspace = ClientWorkspace(name="Workspace to keep")
-        profile = ParserProfile(name="Shared profile", configuration={"columns": {}})
-        db.add_all([workspace, other_workspace, profile])
+        db.add_all([workspace, other_workspace])
         db.commit()
         db.refresh(workspace)
         db.refresh(other_workspace)
+        profile = ParserProfile(
+            client_id=workspace.id,
+            name="Workspace profile",
+            configuration={"columns": {}},
+        )
+        other_profile = ParserProfile(
+            client_id=other_workspace.id,
+            name="Workspace profile",
+            configuration={"columns": {}},
+        )
+        db.add_all([profile, other_profile])
+        db.commit()
         db.refresh(profile)
+        db.refresh(other_profile)
 
         category = Category(client_id=workspace.id, name="Food")
         other_category = Category(client_id=other_workspace.id, name="Travel")
@@ -79,7 +109,7 @@ def test_admin_can_delete_workspace_data_without_deleting_shared_profile(api_con
         other_batch = ImportBatch(
             client_id=other_workspace.id,
             uploaded_by_user_id=admin.id,
-            parser_profile_id=profile.id,
+            parser_profile_id=other_profile.id,
             accepted_count=1,
         )
         db.add_all([workspace_batch, other_batch])
@@ -170,7 +200,8 @@ def test_admin_can_delete_workspace_data_without_deleting_shared_profile(api_con
         assert db.query(Category).filter(Category.client_id == workspace.id).count() == 0
         assert db.query(ClientMembership).filter(ClientMembership.client_id == workspace.id).count() == 0
         assert db.query(ClientInvitation).filter(ClientInvitation.client_id == workspace.id).count() == 0
-        assert db.query(ParserProfile).filter(ParserProfile.id == profile.id).one_or_none() is not None
+        assert db.query(ParserProfile).filter(ParserProfile.id == profile.id).one_or_none() is None
+        assert db.query(ParserProfile).filter(ParserProfile.id == other_profile.id).one_or_none() is not None
         assert db.query(Transaction).filter(Transaction.id == other_transaction.id).one_or_none() is not None
         assert db.query(ImportBatch).filter(ImportBatch.id == other_batch.id).one_or_none() is not None
         detached_audit = db.query(AuditLog).filter(AuditLog.action == "workspace.test").one()
@@ -184,10 +215,16 @@ def test_admin_can_delete_transaction_and_related_records(api_context, override_
         admin = _create_user(db, "admin", "delete-transaction-admin")
         member = _create_user(db, "client", "delete-transaction-member")
         workspace = ClientWorkspace(name="Delete transaction")
-        profile = ParserProfile(name="Delete transaction profile", configuration={"columns": {}})
-        db.add_all([workspace, profile])
+        db.add(workspace)
         db.commit()
         db.refresh(workspace)
+        profile = ParserProfile(
+            client_id=workspace.id,
+            name="Delete transaction profile",
+            configuration={"columns": {}},
+        )
+        db.add(profile)
+        db.commit()
         db.refresh(profile)
         db.add(ClientMembership(user_id=member.id, client_id=workspace.id))
         category = Category(client_id=workspace.id, name="Food")
@@ -265,7 +302,11 @@ def test_import_preview_flags_duplicate_for_explicit_review(api_context, overrid
     with sessions() as db:
         admin = _create_user(db, "admin", "admin")
         workspace = ClientWorkspace(name="Household")
+        other_workspace = ClientWorkspace(name="Other household")
+        db.add_all([workspace, other_workspace])
+        db.flush()
         profile = ParserProfile(
+            client_id=workspace.id,
             name="Bank CSV",
             configuration={
                 "encoding": "utf-8-sig",
@@ -283,7 +324,7 @@ def test_import_preview_flags_duplicate_for_explicit_review(api_context, overrid
                 },
             },
         )
-        db.add_all([workspace, profile])
+        db.add(profile)
         db.commit()
         db.refresh(workspace)
         db.refresh(profile)
@@ -320,6 +361,13 @@ def test_import_preview_flags_duplicate_for_explicit_review(api_context, overrid
         b"2026-10-01,Coffee Shop,-4.25,Checking\n"
         b"2026-10-02,Bookstore,-12.00,Checking\n"
     )
+    wrong_workspace_profile = client.post(
+        f"/api/clients/{other_workspace.id}/imports/preview",
+        data={"parser_profile_id": str(profile.id)},
+        files={"file": ("transactions.csv", csv_bytes, "text/csv")},
+    )
+    assert wrong_workspace_profile.status_code == 404
+
     preview = client.post(
         f"/api/clients/{workspace.id}/imports/preview",
         data={"parser_profile_id": str(profile.id)},
@@ -347,13 +395,16 @@ def test_category_must_belong_to_transaction_workspace(api_context, override_use
         user = _create_user(db, "client", "member")
         first = ClientWorkspace(name="First")
         second = ClientWorkspace(name="Second")
+        db.add_all([first, second])
+        db.flush()
         profile = ParserProfile(
+            client_id=first.id,
             name="Profile",
             configuration={
                 "columns": {},
             },
         )
-        db.add_all([first, second, profile])
+        db.add(profile)
         db.commit()
         db.refresh(first)
         db.refresh(second)
@@ -443,10 +494,16 @@ def test_workspace_category_cannot_be_deleted_after_use(api_context, override_us
     with sessions() as db:
         user = _create_user(db, "client", "category-used")
         workspace = ClientWorkspace(name="Used category")
-        profile = ParserProfile(name="Category profile", configuration={"columns": {}})
-        db.add_all([workspace, profile])
+        db.add(workspace)
         db.commit()
         db.refresh(workspace)
+        profile = ParserProfile(
+            client_id=workspace.id,
+            name="Category profile",
+            configuration={"columns": {}},
+        )
+        db.add(profile)
+        db.commit()
         db.refresh(profile)
         db.add(ClientMembership(user_id=user.id, client_id=workspace.id))
         category = Category(client_id=workspace.id, name="Food")
@@ -487,10 +544,12 @@ def test_transaction_filters_sorting_and_workspace_progress(api_context, overrid
     with sessions() as db:
         user = _create_user(db, "client", "filters")
         workspace = ClientWorkspace(name="Filters")
-        profile = ParserProfile(name="Profile", configuration={"columns": {}})
-        db.add_all([workspace, profile])
+        db.add(workspace)
         db.commit()
         db.refresh(workspace)
+        profile = ParserProfile(client_id=workspace.id, name="Profile", configuration={"columns": {}})
+        db.add(profile)
+        db.commit()
         db.refresh(profile)
         db.add(ClientMembership(user_id=user.id, client_id=workspace.id))
         category = Category(client_id=workspace.id, name="Food")
@@ -561,7 +620,12 @@ def test_admin_can_edit_and_delete_unused_parser_profile(api_context, override_u
     client, sessions = api_context
     with sessions() as db:
         admin = _create_user(db, "admin", "profile-admin")
+        workspace = ClientWorkspace(name="Profile admin")
+        db.add(workspace)
+        db.commit()
+        db.refresh(workspace)
         profile = ParserProfile(
+            client_id=workspace.id,
             name="Old profile",
             configuration={
                 "columns": {
@@ -612,10 +676,16 @@ def test_parser_profile_delete_is_blocked_when_used_by_import_history(api_contex
     with sessions() as db:
         admin = _create_user(db, "admin", "profile-history-admin")
         workspace = ClientWorkspace(name="Profile history")
-        profile = ParserProfile(name="Used profile", configuration={"columns": {}})
-        db.add_all([workspace, profile])
+        db.add(workspace)
         db.commit()
         db.refresh(workspace)
+        profile = ParserProfile(
+            client_id=workspace.id,
+            name="Used profile",
+            configuration={"columns": {}},
+        )
+        db.add(profile)
+        db.commit()
         db.refresh(profile)
         batch = ImportBatch(
             client_id=workspace.id,
@@ -633,15 +703,65 @@ def test_parser_profile_delete_is_blocked_when_used_by_import_history(api_contex
     assert "Disable it instead" in response.json()["detail"]
 
 
+def test_admin_can_copy_parser_profile_between_workspaces(api_context, override_user):
+    client, sessions = api_context
+    with sessions() as db:
+        admin = _create_user(db, "admin", "profile-copy-admin")
+        source_workspace = ClientWorkspace(name="Profile source")
+        target_workspace = ClientWorkspace(name="Profile target")
+        db.add_all([source_workspace, target_workspace])
+        db.commit()
+        db.refresh(source_workspace)
+        db.refresh(target_workspace)
+        source = ParserProfile(
+            client_id=source_workspace.id,
+            name="TD chequing",
+            configuration={
+                "columns": {
+                    "transaction_date": "Date",
+                    "description": "Description",
+                    "amount": "Amount",
+                }
+            },
+        )
+        db.add(source)
+        db.commit()
+        db.refresh(source)
+
+    override_user(admin)
+    copied = client.post(
+        f"/api/admin/parser-profiles/{source.id}/copy",
+        json={"client_id": target_workspace.id},
+    )
+    source_profiles = client.get(f"/api/admin/parser-profiles?client_id={source_workspace.id}")
+    target_profiles = client.get(f"/api/admin/parser-profiles?client_id={target_workspace.id}")
+
+    assert copied.status_code == 201
+    assert copied.json()["client_id"] == target_workspace.id
+    assert copied.json()["name"] == source.name
+    assert source_profiles.status_code == 200
+    assert [profile["name"] for profile in source_profiles.json()] == ["TD chequing"]
+    assert target_profiles.status_code == 200
+    assert [profile["name"] for profile in target_profiles.json()] == ["TD chequing"]
+
+    duplicate = client.post(
+        f"/api/admin/parser-profiles/{source.id}/copy",
+        json={"client_id": target_workspace.id},
+    )
+    assert duplicate.status_code == 409
+
+
 def test_workspace_member_can_update_tax_included_flag(api_context, override_user):
     client, sessions = api_context
     with sessions() as db:
         user = _create_user(db, "client", "tax-flag")
         workspace = ClientWorkspace(name="Tax flag")
-        profile = ParserProfile(name="Tax profile", configuration={"columns": {}})
-        db.add_all([workspace, profile])
+        db.add(workspace)
         db.commit()
         db.refresh(workspace)
+        profile = ParserProfile(client_id=workspace.id, name="Tax profile", configuration={"columns": {}})
+        db.add(profile)
+        db.commit()
         db.refresh(profile)
         db.add(ClientMembership(user_id=user.id, client_id=workspace.id))
         batch = ImportBatch(

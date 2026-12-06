@@ -29,7 +29,7 @@ Parser profiles are configured by administrators in the app. Shared category tem
 
 Administrators can use the central Workspace Access page to review workspace memberships and invitation status, including pending and expired invitations.
 
-Administrators can delete transactions and workspaces. Deleting a workspace permanently removes its transactions, imports, categories, memberships, and invitations; shared parser profiles are retained. Parser profiles can be deleted when unused, but profiles referenced by import history or drafts must be disabled instead.
+Each workspace receives a unique three-character code for identification. Parser profiles belong to one workspace; administrators can copy a profile to another workspace, where it can be changed independently. Deleting a workspace permanently removes its transactions, imports, categories, parser profiles, memberships, and invitations. Parser profiles can be deleted when unused, but profiles referenced by import history or drafts must be disabled instead.
 
 Clients and administrators can search and filter transactions by date range, account, category, and classification status, sort results, and page through large imports. Workspace progress counts are calculated across all transactions, independent of the current table filters. Each transaction also has an editable tax-included flag.
 

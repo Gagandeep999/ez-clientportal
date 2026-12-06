@@ -6,7 +6,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api";
 
-type Client = { id: number; name: string; status: string };
+type Client = { id: number; name: string; workspace_code: string; status: string };
 type UserInfo = { id: number; email: string; role: "admin" | "client" };
 
 export function PortalDashboard() {
@@ -67,7 +67,7 @@ export function PortalDashboard() {
 
   async function deleteWorkspace(client: Client) {
     const confirmed = window.confirm(
-      `Delete "${client.name}" and all of its transactions, imports, categories, memberships, and invitations? This cannot be undone. Shared parser profiles will be kept.`
+      `Delete "${client.name}" and all of its transactions, imports, categories, parser profiles, memberships, and invitations? This cannot be undone.`
     );
     if (!confirmed) return;
 
@@ -129,6 +129,7 @@ export function PortalDashboard() {
               <div className="panel workspace-card" key={client.id}>
                 <Link className="workspace-card-link" href={`/clients/${client.id}`}>
                   <h2>{client.name}</h2>
+                  <p className="muted">Workspace code: {client.workspace_code}</p>
                   <p className="muted">Status: {client.status}</p>
                   <span>Open workspace →</span>
                 </Link>

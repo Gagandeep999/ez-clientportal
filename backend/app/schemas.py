@@ -42,6 +42,7 @@ class WorkspaceAccessOut(BaseModel):
 class ClientOut(BaseModel):
     id: int
     name: str
+    workspace_code: str
     status: str
     created_at: datetime
     model_config = ConfigDict(from_attributes=True)
@@ -94,8 +95,13 @@ class ParserProfileConfiguration(BaseModel):
 
 
 class ParserProfileCreate(BaseModel):
+    client_id: int
     name: str = Field(min_length=1, max_length=120)
     configuration: ParserProfileConfiguration
+
+
+class ParserProfileCopy(BaseModel):
+    client_id: int
 
 
 class ParserProfileUpdate(BaseModel):
@@ -106,6 +112,7 @@ class ParserProfileUpdate(BaseModel):
 
 class ParserProfileOut(BaseModel):
     id: int
+    client_id: int
     name: str
     configuration: ParserProfileConfiguration
     is_active: bool

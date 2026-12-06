@@ -43,7 +43,11 @@ async def preview_import(
         raise HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail="Upload a CSV file")
     profile = (
         db.query(ParserProfile)
-        .filter(ParserProfile.id == parser_profile_id, ParserProfile.is_active.is_(True))
+        .filter(
+            ParserProfile.id == parser_profile_id,
+            ParserProfile.client_id == client_id,
+            ParserProfile.is_active.is_(True),
+        )
         .one_or_none()
     )
     if profile is None:

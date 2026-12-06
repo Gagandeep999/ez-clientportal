@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
+import secrets
+import string
 
 from sqlalchemy import (
     Boolean,
@@ -26,6 +28,10 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def new_workspace_code() -> str:
+    return "".join(secrets.choice(string.ascii_uppercase + string.digits) for _ in range(3))
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -41,9 +47,11 @@ class User(Base):
 
 class ClientWorkspace(Base):
     __tablename__ = "client_workspaces"
+    __table_args__ = (Index("uq_client_workspaces_workspace_code", "workspace_code", unique=True),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    workspace_code: Mapped[str] = mapped_column(String(3), nullable=False, default=new_workspace_code)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
 
@@ -106,9 +114,15 @@ class Category(Base):
 
 class ParserProfile(Base):
     __tablename__ = "parser_profiles"
+    __table_args__ = (
+        UniqueConstraint("client_id", "name", name="uq_parser_profile_client_name"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    name: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
+    client_id: Mapped[int] = mapped_column(
+        ForeignKey("client_workspaces.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
     configuration: Mapped[dict] = mapped_column(JSON, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
