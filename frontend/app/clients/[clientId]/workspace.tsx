@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { UserButton, useAuth, useUser } from "@clerk/nextjs";
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api";
@@ -71,6 +71,7 @@ export function ClientWorkspacePage() {
   const [search, setSearch] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [notes, setNotes] = useState<Record<number, string>>({});
+  const [noteError, setNoteError] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [profileId, setProfileId] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -81,6 +82,8 @@ export function ClientWorkspacePage() {
   const [updatingCategoryIds, setUpdatingCategoryIds] = useState<number[]>([]);
   const [updatingTaxIds, setUpdatingTaxIds] = useState<number[]>([]);
   const [savingNoteIds, setSavingNoteIds] = useState<number[]>([]);
+  const [noteTransactionId, setNoteTransactionId] = useState<number | null>(null);
+  const noteDialogRef = useRef<HTMLDialogElement>(null);
   const pageSize = 50;
   const hasActiveFilters = Boolean(
     search || statusFilter || categoryFilter || accountFilter || dateFrom || dateTo
@@ -156,6 +159,16 @@ export function ClientWorkspacePage() {
       setError(loadError instanceof Error ? loadError.message : "Unable to load workspace.");
     });
   }, [isLoaded, loadWorkspace]);
+
+  useEffect(() => {
+    const dialog = noteDialogRef.current;
+    if (!dialog) return;
+
+    if (noteTransactionId !== null && !dialog.open) dialog.showModal();
+    if (noteTransactionId === null && dialog.open) dialog.close();
+  }, [noteTransactionId]);
+
+  const noteTransaction = transactions.find((item) => item.id === noteTransactionId);
 
   async function setCategory(transactionId: number, categoryId: string) {
     const transaction = transactions.find((item) => item.id === transactionId);
@@ -278,6 +291,7 @@ export function ClientWorkspacePage() {
       item.id === transactionId ? { ...item, notes: [...item.notes, optimisticNote] } : item
     )));
     setError(null);
+    setNoteError(null);
     try {
       const response = await request(`/transactions/${transactionId}/notes`, {
         method: "POST",
@@ -297,7 +311,7 @@ export function ClientWorkspacePage() {
           ? { ...item, notes: item.notes.filter((note) => note.temporaryId !== temporaryId) }
           : item
       )));
-      setError(noteError instanceof Error ? noteError.message : "Unable to save note.");
+      setNoteError(noteError instanceof Error ? noteError.message : "Unable to save note.");
     } finally {
       setSavingNoteIds((current) => current.filter((id) => id !== transactionId));
     }
@@ -770,32 +784,17 @@ export function ClientWorkspacePage() {
                       </div>
                     </td>
                     <td data-label="Notes">
-                      <details className="transaction-notes">
-                        <summary>{transaction.notes.length ? `View notes (${transaction.notes.length})` : "View / add"}</summary>
-                        <div className="transaction-notes-content">
-                          {transaction.notes.map((note) => (
-                            <div className="note" key={note.temporaryId ?? note.id}>
-                              <span>{note.body}</span>
-                              <small>
-                                {note.pending ? "Saving..." : new Date(note.created_at).toLocaleString()}
-                              </small>
-                            </div>
-                          ))}
-                          <form className="inline-form note-form" onSubmit={(event) => addNote(event, transaction.id)}>
-                            <input
-                              aria-label={`Add note to transaction ${transaction.id}`}
-                              placeholder="Add a note"
-                              value={notes[transaction.id] ?? ""}
-                              disabled={savingNoteIds.includes(transaction.id)}
-                              onChange={(event) => setNotes((current) => ({ ...current, [transaction.id]: event.target.value }))}
-                              maxLength={5000}
-                            />
-                            <button className="button-secondary" disabled={savingNoteIds.includes(transaction.id)}>
-                              {savingNoteIds.includes(transaction.id) ? "Saving…" : "Add"}
-                            </button>
-                          </form>
-                        </div>
-                      </details>
+                      <button
+                        className="notes-trigger"
+                        type="button"
+                        aria-label={`View or add notes for ${transaction.description}`}
+                        onClick={() => {
+                          setNoteError(null);
+                          setNoteTransactionId(transaction.id);
+                        }}
+                      >
+                        {transaction.notes.length ? `View notes (${transaction.notes.length})` : "View / add"}
+                      </button>
                     </td>
                     <td data-label="Tax Included">
                       <div className="tax-included-control" aria-busy={updatingTaxIds.includes(transaction.id)}>
@@ -834,6 +833,74 @@ export function ClientWorkspacePage() {
           </div>
         </section>
       </section>
+      <dialog
+        className="note-dialog"
+        ref={noteDialogRef}
+        aria-labelledby="note-dialog-title"
+        onClose={() => setNoteTransactionId(null)}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) noteDialogRef.current?.close();
+        }}
+      >
+        {noteTransaction ? (
+          <div className="note-dialog-content">
+            <header className="note-dialog-header">
+              <div>
+                <h2 id="note-dialog-title">Transaction notes</h2>
+                <p className="note-dialog-description">{noteTransaction.description}</p>
+                <p className="muted note-dialog-context">
+                  {noteTransaction.transaction_date} · {noteTransaction.amount}
+                </p>
+              </div>
+              <button
+                className="note-dialog-close"
+                type="button"
+                aria-label="Close notes"
+                onClick={() => noteDialogRef.current?.close()}
+              >
+                ×
+              </button>
+            </header>
+            <div className="note-dialog-list" aria-live="polite">
+              {noteTransaction.notes.length ? noteTransaction.notes.map((note) => (
+                <article className="note-dialog-item" key={note.temporaryId ?? note.id}>
+                  <p>{note.body}</p>
+                  <small className="muted">
+                    {note.pending ? "Saving…" : new Date(note.created_at).toLocaleString()}
+                  </small>
+                </article>
+              )) : <p className="muted note-dialog-empty">No notes yet. Add one below.</p>}
+            </div>
+            {noteError ? <p className="error" role="alert">{noteError}</p> : null}
+            <form className="note-dialog-form" onSubmit={(event) => addNote(event, noteTransaction.id)}>
+              <label className="field" htmlFor="transaction-note">
+                <span>Add a note</span>
+                <textarea
+                  id="transaction-note"
+                  autoFocus
+                  placeholder="Write a note about this transaction"
+                  value={notes[noteTransaction.id] ?? ""}
+                  disabled={savingNoteIds.includes(noteTransaction.id)}
+                  onChange={(event) => setNotes((current) => ({ ...current, [noteTransaction.id]: event.target.value }))}
+                  maxLength={5000}
+                  rows={4}
+                />
+              </label>
+              <div className="actions note-dialog-actions">
+                <button className="button-secondary" type="button" onClick={() => noteDialogRef.current?.close()}>
+                  Cancel
+                </button>
+                <button
+                  className="button"
+                  disabled={!notes[noteTransaction.id]?.trim() || savingNoteIds.includes(noteTransaction.id)}
+                >
+                  {savingNoteIds.includes(noteTransaction.id) ? "Saving…" : "Add note"}
+                </button>
+              </div>
+            </form>
+          </div>
+        ) : null}
+      </dialog>
     </main>
   );
 }

@@ -118,7 +118,7 @@ td { font-size: 14px; }
 .selection-controls { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-soft); }
 .selection-controls .field { min-width: 180px; }
 .category-form { margin-top: 12px; }
-.category-control { display: grid; justify-items: center; gap: 4px; }
+.category-control { display: grid; justify-items: stretch; gap: 4px; min-width: 0; }
 .tax-included-control { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .category-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .category-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
@@ -133,7 +133,7 @@ td { font-size: 14px; }
 }
 .transaction-table th,
 .transaction-table td {
-  padding: 18px 12px;
+  padding: 14px 10px;
   border-right: 1px solid var(--line);
   text-align: center;
   vertical-align: middle;
@@ -148,18 +148,66 @@ td { font-size: 14px; }
 .transaction-table tbody tr:nth-child(even) { background: var(--table-row-alt); }
 .transaction-table tbody tr:hover { background: var(--table-row-hover); }
 .transaction-table td { font-size: 15px; }
+.transaction-table td[data-label="Date"] { white-space: nowrap; }
+.transaction-table td[data-label="Description"] { text-align: left; }
+.transaction-table td[data-label="Category"] { width: 210px; }
+.transaction-table td[data-label="Notes"] { width: 150px; min-width: 150px; text-align: left; }
 .transaction-description { display: grid; gap: 4px; }
 .transaction-description strong { font-weight: 500; }
 .amount-negative { color: var(--amount-negative); white-space: nowrap; }
 .amount-positive { color: var(--amount-positive); white-space: nowrap; }
 .transaction-description .muted { font-size: 12px; }
-.transaction-notes { margin-top: 8px; }
-.transaction-notes summary { color: var(--accent); cursor: pointer; font-size: 12px; font-weight: 600; }
-.transaction-notes-content { padding-top: 6px; }
-.transaction-table td[data-label="Notes"] { min-width: 180px; }
-.note-form { margin-top: 8px; }
-.note-form input { flex: 1; min-width: 180px; }
-.category-select { min-width: 150px; }
+.notes-trigger {
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+.notes-trigger:hover { text-decoration: underline; }
+.notes-trigger:focus-visible, .note-dialog-close:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.note-dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-width: none;
+  max-height: min(85vh, 720px);
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--panel-shadow);
+}
+.note-dialog::backdrop { background: #10182880; }
+.note-dialog-content { display: grid; gap: 20px; padding: 24px; }
+.note-dialog-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.note-dialog-header h2 { margin: 0 0 8px; font-size: 20px; }
+.note-dialog-description { margin: 0 0 5px; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.note-dialog-context { margin: 0; font-size: 12px; }
+.note-dialog-close {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 22px;
+  line-height: 1;
+}
+.note-dialog-list { display: grid; gap: 10px; max-height: 260px; overflow-y: auto; }
+.note-dialog-item { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-soft); }
+.note-dialog-item p { margin: 0 0 8px; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
+.note-dialog-item small { font-size: 12px; }
+.note-dialog-empty { margin: 0; padding: 12px; border: 1px dashed var(--line); border-radius: 8px; font-size: 14px; }
+.note-dialog-form { display: grid; gap: 16px; }
+.note-dialog-form textarea { width: 100%; resize: vertical; }
+.note-dialog-actions { justify-content: flex-end; }
+.category-select { width: 100%; min-width: 0; max-width: 100%; }
 .empty-state { text-align: center; }
 .workspace-card { display: grid; align-content: space-between; justify-items: start; gap: 12px; transition: border-color .15s, transform .15s; }
 .workspace-card:hover { border-color: var(--accent); transform: translateY(-2px); }
@@ -245,7 +293,7 @@ td { font-size: 14px; }
   .transaction-table td[data-label="Description"]::before { display: block; margin-bottom: 6px; }
   .transaction-table td.empty-state { display: block; text-align: center; }
   .transaction-table td.empty-state::before { content: none; }
-  .category-select { width: 100%; min-width: 0; }
+  .note-dialog-content { gap: 16px; padding: 18px; }
 }
 
 @media (min-width: 641px) and (max-width: 900px) {
