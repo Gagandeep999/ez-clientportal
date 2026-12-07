@@ -4,7 +4,7 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_database, require_admin
+from app.api.deps import get_current_user, get_database, require_workspace_admin
 from app.core.config import settings
 from app.importing import parse_csv
 from app.maintenance import purge_expired_import_drafts
@@ -33,12 +33,13 @@ async def preview_import(
     parser_profile_id: int = Form(),
     file: UploadFile = File(),
     db: Session = Depends(get_database),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(get_current_user),
 ) -> ImportPreviewOut:
-    purge_expired_import_drafts(db)
     client = db.query(ClientWorkspace).filter(ClientWorkspace.id == client_id).one_or_none()
     if client is None or client.status != "active":
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Active workspace not found")
+    require_workspace_admin(client_id, db, current_user)
+    purge_expired_import_drafts(db)
     if not file.filename or not file.filename.lower().endswith(".csv"):
         raise HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail="Upload a CSV file")
     profile = (
@@ -133,12 +134,13 @@ def commit_import(
     draft_id: int,
     payload: ImportCommitRequest,
     db: Session = Depends(get_database),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(get_current_user),
 ) -> ImportCommitOut:
     draft = db.query(ImportDraft).filter(ImportDraft.id == draft_id).one_or_none()
     now = datetime.now(timezone.utc)
     if draft is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Import preview not found")
+    require_workspace_admin(draft.client_id, db, current_user)
     if draft.committed_at is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Import preview was already committed")
     if draft.expires_at.replace(tzinfo=timezone.utc) <= now:

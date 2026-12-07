@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_database, require_admin
+from app.api.deps import get_current_user, get_database, require_admin, require_workspace_admin
 from app.models import ClientWorkspace, ImportBatch, ImportDraft, ParserProfile, User
 from app.schemas import ParserProfileCopy, ParserProfileCreate, ParserProfileOut, ParserProfileUpdate
 
@@ -13,8 +13,9 @@ router = APIRouter(prefix="/admin/parser-profiles", tags=["parser profiles"])
 def list_parser_profiles(
     client_id: int,
     db: Session = Depends(get_database),
-    _current_user: User = Depends(require_admin),
+    current_user: User = Depends(get_current_user),
 ) -> list[ParserProfile]:
+    require_workspace_admin(client_id, db, current_user)
     _require_workspace(client_id, db)
     return (
         db.query(ParserProfile)
@@ -28,8 +29,9 @@ def list_parser_profiles(
 def create_parser_profile(
     payload: ParserProfileCreate,
     db: Session = Depends(get_database),
-    _current_user: User = Depends(require_admin),
+    current_user: User = Depends(get_current_user),
 ) -> ParserProfile:
+    require_workspace_admin(payload.client_id, db, current_user)
     _require_workspace(payload.client_id, db)
     profile = ParserProfile(
         client_id=payload.client_id,
@@ -93,11 +95,12 @@ def update_parser_profile(
     profile_id: int,
     payload: ParserProfileUpdate,
     db: Session = Depends(get_database),
-    _current_user: User = Depends(require_admin),
+    current_user: User = Depends(get_current_user),
 ) -> ParserProfile:
     profile = db.query(ParserProfile).filter(ParserProfile.id == profile_id).one_or_none()
     if profile is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Parser profile not found")
+    require_workspace_admin(profile.client_id, db, current_user)
     changes = payload.model_dump(exclude_unset=True)
     if "name" in changes and changes["name"] is not None:
         profile.name = changes["name"].strip()
@@ -121,11 +124,12 @@ def update_parser_profile(
 def delete_parser_profile(
     profile_id: int,
     db: Session = Depends(get_database),
-    _current_user: User = Depends(require_admin),
+    current_user: User = Depends(get_current_user),
 ) -> Response:
     profile = db.query(ParserProfile).filter(ParserProfile.id == profile_id).one_or_none()
     if profile is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Parser profile not found")
+    require_workspace_admin(profile.client_id, db, current_user)
     is_referenced = (
         db.query(ImportBatch.id).filter(ImportBatch.parser_profile_id == profile_id).first()
         or db.query(ImportDraft.id).filter(ImportDraft.parser_profile_id == profile_id).first()

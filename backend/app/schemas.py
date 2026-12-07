@@ -17,6 +17,7 @@ class ClientCreate(BaseModel):
 
 class ClientInvitationCreate(BaseModel):
     email: str = Field(min_length=3, max_length=320)
+    role: Literal["client", "workspace_admin"] = "client"
 
 
 class ClientInvitationOut(BaseModel):
@@ -25,6 +26,18 @@ class ClientInvitationOut(BaseModel):
     client_id: int
     expires_at: datetime
     model_config = ConfigDict(from_attributes=True)
+
+
+class WorkspaceMemberOut(BaseModel):
+    user_id: int
+    email: str
+    role: str
+    is_global_admin: bool
+    access_since: datetime
+
+
+class WorkspaceMemberRoleUpdate(BaseModel):
+    role: Literal["client", "workspace_admin"]
 
 
 class WorkspaceAccessOut(BaseModel):
@@ -45,6 +58,7 @@ class ClientOut(BaseModel):
     workspace_code: str
     status: str
     created_at: datetime
+    workspace_role: str | None = None
     model_config = ConfigDict(from_attributes=True)
 
 

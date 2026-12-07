@@ -6,7 +6,13 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_database, require_admin, require_client_membership
+from app.api.deps import (
+    get_current_user,
+    get_database,
+    require_admin,
+    require_client_membership,
+    require_workspace_admin,
+)
 from app.core.config import settings
 from app.models import (
     AuditLog,
@@ -32,6 +38,8 @@ from app.schemas import (
     ClientOut,
     UserOut,
     WorkspaceAccessOut,
+    WorkspaceMemberOut,
+    WorkspaceMemberRoleUpdate,
 )
 
 router = APIRouter(tags=["clients"])
@@ -47,11 +55,26 @@ def read_me(current_user: User = Depends(get_current_user)) -> User:
 def list_clients(
     db: Session = Depends(get_database),
     current_user: User = Depends(get_current_user),
-) -> list[ClientWorkspace]:
+) -> list[ClientOut]:
     query = db.query(ClientWorkspace).filter(ClientWorkspace.status == "active")
-    if current_user.role != "admin":
-        query = query.join(ClientMembership).filter(ClientMembership.user_id == current_user.id)
-    return query.order_by(ClientWorkspace.name.asc()).all()
+    if current_user.role == "admin":
+        workspaces = query.order_by(ClientWorkspace.name.asc()).all()
+        return [
+            ClientOut.model_validate(workspace).model_copy(update={"workspace_role": "global_admin"})
+            for workspace in workspaces
+        ]
+
+    memberships = (
+        db.query(ClientWorkspace, ClientMembership.role)
+        .join(ClientMembership, ClientMembership.workspace_id == ClientWorkspace.id)
+        .filter(ClientWorkspace.status == "active", ClientMembership.user_id == current_user.id)
+        .order_by(ClientWorkspace.name.asc())
+        .all()
+    )
+    return [
+        ClientOut.model_validate(workspace).model_copy(update={"workspace_role": role})
+        for workspace, role in memberships
+    ]
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -102,7 +125,7 @@ def list_workspace_access(
                 workspace_name=workspace.name,
                 email=user.email,
                 status="active" if user.is_active else "inactive",
-                role=user.role,
+                role="global_admin" if user.role == "admin" else membership.role,
                 invited_at=latest_invitation.created_at if latest_invitation else None,
                 accepted_at=accepted_at,
                 expires_at=latest_invitation.expires_at if latest_invitation else None,
@@ -127,7 +150,7 @@ def list_workspace_access(
                 workspace_name=workspace.name,
                 email=latest_invitation.email,
                 status=invitation_status,
-                role=None,
+                role=latest_invitation.role,
                 invited_at=latest_invitation.created_at,
                 accepted_at=max(
                     (item.accepted_at for item in invitations if item.accepted_at is not None),
@@ -237,17 +260,127 @@ def delete_client(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.get("/clients/{client_id}/members", response_model=list[WorkspaceMemberOut])
+def list_workspace_members(
+    client_id: int,
+    db: Session = Depends(get_database),
+    current_user: User = Depends(get_current_user),
+) -> list[WorkspaceMemberOut]:
+    require_workspace_admin(client_id, db, current_user)
+    rows = (
+        db.query(ClientMembership, User)
+        .join(User, ClientMembership.user_id == User.id)
+        .filter(ClientMembership.workspace_id == client_id)
+        .order_by(User.email.asc())
+        .all()
+    )
+    return [
+        WorkspaceMemberOut(
+            user_id=user.id,
+            email=user.email,
+            role="global_admin" if user.role == "admin" else membership.role,
+            is_global_admin=user.role == "admin",
+            access_since=membership.created_at,
+        )
+        for membership, user in rows
+    ]
+
+
+@router.patch(
+    "/clients/{client_id}/members/{user_id}",
+    response_model=WorkspaceMemberOut,
+)
+def update_workspace_member_role(
+    client_id: int,
+    user_id: int,
+    payload: WorkspaceMemberRoleUpdate,
+    db: Session = Depends(get_database),
+    current_user: User = Depends(get_current_user),
+) -> WorkspaceMemberOut:
+    require_workspace_admin(client_id, db, current_user)
+    workspace_exists = (
+        db.query(ClientWorkspace.id)
+        .filter(ClientWorkspace.id == client_id)
+        .with_for_update()
+        .scalar()
+    )
+    if workspace_exists is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+    require_workspace_admin(client_id, db, current_user)
+    membership = (
+        db.query(ClientMembership)
+        .filter(ClientMembership.workspace_id == client_id, ClientMembership.user_id == user_id)
+        .one_or_none()
+    )
+    if membership is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace member not found")
+    member = db.query(User).filter(User.id == user_id).one()
+    if member.role == "admin":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Global administrator access is managed separately",
+        )
+    if user_id == current_user.id and payload.role != "workspace_admin":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You cannot remove your own workspace administrator access",
+        )
+    if membership.role == "workspace_admin" and payload.role != "workspace_admin":
+        other_admin_exists = (
+            db.query(ClientMembership.id)
+            .join(User, ClientMembership.user_id == User.id)
+            .filter(
+                ClientMembership.workspace_id == client_id,
+                ClientMembership.role == "workspace_admin",
+                ClientMembership.user_id != user_id,
+                User.is_active.is_(True),
+            )
+            .first()
+            is not None
+        )
+        if not other_admin_exists:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A workspace must keep at least one workspace administrator",
+            )
+
+    membership.role = payload.role
+    db.add(
+        AuditLog(
+            actor_user_id=current_user.id,
+            client_id=client_id,
+            action="workspace.member_role_changed",
+            entity_type="client_membership",
+            entity_id=str(membership.id),
+        )
+    )
+    db.commit()
+    db.refresh(membership)
+    return WorkspaceMemberOut(
+        user_id=member.id,
+        email=member.email,
+        role=membership.role,
+        is_global_admin=False,
+        access_since=membership.created_at,
+    )
+
+
 @router.get("/clients/{client_id}", response_model=ClientOut)
 def get_client(
     client_id: int,
     db: Session = Depends(get_database),
     current_user: User = Depends(get_current_user),
-) -> ClientWorkspace:
+) -> ClientOut:
     require_client_membership(client_id, db, current_user)
     client = db.query(ClientWorkspace).filter(ClientWorkspace.id == client_id).one_or_none()
     if client is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
-    return client
+    workspace_role = "global_admin" if current_user.role == "admin" else (
+        db.query(ClientMembership.role)
+        .filter(ClientMembership.user_id == current_user.id, ClientMembership.workspace_id == client_id)
+        .scalar()
+    )
+    return ClientOut.model_validate(client).model_copy(update={"workspace_role": workspace_role})
 
 
 @router.post(
@@ -259,8 +392,9 @@ def invite_client_user(
     client_id: int,
     payload: ClientInvitationCreate,
     db: Session = Depends(get_database),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(get_current_user),
 ) -> ClientInvitation:
+    require_workspace_admin(client_id, db, current_user)
     if not settings.clerk_secret_key:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Invitation service is not configured")
     client = db.query(ClientWorkspace).filter(ClientWorkspace.id == client_id).one_or_none()
@@ -325,6 +459,7 @@ def invite_client_user(
         external_invitation_id=external_id,
         email=email,
         client_id=client_id,
+        role=payload.role,
         invited_by_user_id=current_user.id,
         expires_at=expires_at,
     )

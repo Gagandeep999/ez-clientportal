@@ -8,7 +8,7 @@ from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_database, require_admin, require_client_membership
+from app.api.deps import get_current_user, get_database, require_client_membership, require_workspace_admin
 from app.models import (
     AuditLog,
     Category,
@@ -242,11 +242,12 @@ def update_transaction_category(
 def delete_transaction(
     transaction_id: int,
     db: Session = Depends(get_database),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(get_current_user),
 ) -> Response:
     transaction = db.query(Transaction).filter(Transaction.id == transaction_id).one_or_none()
     if transaction is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found")
+    require_workspace_admin(transaction.client_id, db, current_user)
 
     db.query(ImportDraftRow).filter(
         ImportDraftRow.duplicate_transaction_id == transaction_id
@@ -353,8 +354,9 @@ def export_selected_transactions(
     client_id: int,
     payload: TransactionExportRequest,
     db: Session = Depends(get_database),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(get_current_user),
 ) -> StreamingResponse:
+    require_workspace_admin(client_id, db, current_user)
     transaction_ids = set(payload.transaction_ids)
     if len(transaction_ids) != len(payload.transaction_ids):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Transaction selection contains duplicates")

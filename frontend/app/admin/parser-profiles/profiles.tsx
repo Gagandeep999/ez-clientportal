@@ -16,7 +16,7 @@ type ParserConfiguration = {
   thousands_separator?: string | null;
   columns?: Record<string, string>;
 };
-type Workspace = { id: number; name: string; workspace_code: string };
+type Workspace = { id: number; name: string; workspace_code: string; workspace_role: string | null };
 type Profile = { id: number; client_id: number; name: string; is_active: boolean; configuration: ParserConfiguration };
 
 export function ParserProfilesPage() {
@@ -27,6 +27,7 @@ export function ParserProfilesPage() {
     ? returnToParam
     : null;
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [isGlobalAdmin, setIsGlobalAdmin] = useState(false);
   const [selectedClientId, setSelectedClientId] = useState(searchParams.get("clientId") ?? "");
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [copyTargets, setCopyTargets] = useState<Record<number, string>>({});
@@ -74,12 +75,18 @@ export function ParserProfilesPage() {
   }, [request, selectedClientId]);
 
   useEffect(() => {
-    request("/clients")
-      .then(async (response) => {
-        const availableWorkspaces: Workspace[] = await response.json();
+    Promise.all([request("/me"), request("/clients")])
+      .then(async ([meResponse, workspaceResponse]) => {
+        const me: { role: string } = await meResponse.json();
+        const allWorkspaces: Workspace[] = await workspaceResponse.json();
+        const globalAdmin = me.role === "admin";
+        const availableWorkspaces = globalAdmin
+          ? allWorkspaces
+          : allWorkspaces.filter((workspace) => workspace.workspace_role === "workspace_admin");
+        setIsGlobalAdmin(globalAdmin);
         setWorkspaces(availableWorkspaces);
-        if (!selectedClientId && availableWorkspaces.length) {
-          setSelectedClientId(String(availableWorkspaces[0].id));
+        if (!availableWorkspaces.some((workspace) => String(workspace.id) === selectedClientId)) {
+          setSelectedClientId(String(availableWorkspaces[0]?.id ?? ""));
         }
       })
       .catch((loadError: unknown) => setError(loadError instanceof Error ? loadError.message : "Unable to load workspaces."));
@@ -247,30 +254,43 @@ export function ParserProfilesPage() {
         <div className="panel">
           <p className="eyebrow">Administrator configuration</p>
           <h1>CSV parser profiles</h1>
-          <p className="muted">Manage workspace-specific bank CSV mappings. Copy a profile to another workspace to give it an independent configuration.</p>
+          <p className="muted">
+            {isGlobalAdmin
+              ? "Manage workspace-specific bank CSV mappings and copy profiles between workspaces."
+              : "Manage bank CSV mappings for your workspace. Cross-workspace profile copying is reserved for global administrators."}
+          </p>
         </div>
         {error ? <p className="error">{error}</p> : null}
         {success ? <p className="success">{success}</p> : null}
-        <section className="panel">
-          <label className="field">
-            <span>Workspace</span>
-            <select
-              value={selectedClientId}
-              onChange={(event) => {
-                cancelEditing();
-                setSelectedClientId(event.target.value);
-              }}
-              required
-            >
-              <option value="">Select a workspace</option>
-              {workspaces.map((workspace) => (
-                <option key={workspace.id} value={workspace.id}>
-                  {workspace.name} ({workspace.workspace_code})
-                </option>
-              ))}
-            </select>
-          </label>
-        </section>
+        {isGlobalAdmin ? (
+          <section className="panel">
+            <label className="field">
+              <span>Workspace</span>
+              <select
+                value={selectedClientId}
+                onChange={(event) => {
+                  cancelEditing();
+                  setSelectedClientId(event.target.value);
+                }}
+                required
+              >
+                <option value="">Select a workspace</option>
+                {workspaces.map((workspace) => (
+                  <option key={workspace.id} value={workspace.id}>
+                    {workspace.name} ({workspace.workspace_code})
+                  </option>
+                ))}
+              </select>
+            </label>
+          </section>
+        ) : (
+          <section className="panel">
+            <p className="muted">
+              Managing profiles for {workspaces.find((workspace) => String(workspace.id) === selectedClientId)?.name ?? "your workspace"}.
+              Copying profiles between workspaces is restricted to global administrators.
+            </p>
+          </section>
+        )}
         <form className="panel stack profile-editor" onSubmit={createProfile}>
           <div className="profile-editor-heading">
             <div>
@@ -384,24 +404,28 @@ export function ParserProfilesPage() {
                 <button className="button-secondary" type="button" onClick={() => editProfile(profile)}>Edit</button>
                 <button className="button-secondary" type="button" onClick={() => toggleActive(profile)}>{profile.is_active ? "Disable" : "Enable"}</button>
                 <button className="button-secondary danger-button" type="button" onClick={() => deleteProfile(profile)}>Delete</button>
-                <select
-                  aria-label={`Copy ${profile.name} to workspace`}
-                  value={copyTargets[profile.id] ?? ""}
-                  onChange={(event) => setCopyTargets((current) => ({ ...current, [profile.id]: event.target.value }))}
-                >
-                  <option value="">Copy to workspace…</option>
-                  {workspaces.filter((workspace) => String(workspace.id) !== selectedClientId).map((workspace) => (
-                    <option key={workspace.id} value={workspace.id}>{workspace.name} ({workspace.workspace_code})</option>
-                  ))}
-                </select>
-                <button
-                  className="button-secondary"
-                  type="button"
-                  disabled={!copyTargets[profile.id]}
-                  onClick={() => void copyProfile(profile)}
-                >
-                  Copy
-                </button>
+                {isGlobalAdmin ? (
+                  <>
+                    <select
+                      aria-label={`Copy ${profile.name} to workspace`}
+                      value={copyTargets[profile.id] ?? ""}
+                      onChange={(event) => setCopyTargets((current) => ({ ...current, [profile.id]: event.target.value }))}
+                    >
+                      <option value="">Copy to workspace…</option>
+                      {workspaces.filter((workspace) => String(workspace.id) !== selectedClientId).map((workspace) => (
+                        <option key={workspace.id} value={workspace.id}>{workspace.name} ({workspace.workspace_code})</option>
+                      ))}
+                    </select>
+                    <button
+                      className="button-secondary"
+                      type="button"
+                      disabled={!copyTargets[profile.id]}
+                      onClick={() => void copyProfile(profile)}
+                    >
+                      Copy
+                    </button>
+                  </>
+                ) : null}
               </div>
             </div>
           ))}

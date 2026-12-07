@@ -847,11 +847,16 @@ def test_invitation_provisioning_deduplicates_workspace_memberships(api_context,
                     external_invitation_id=f"invite-{index}",
                     email="client@example.test",
                     client_id=client_id,
+                    role=role,
                     invited_by_user_id=admin.id,
                     expires_at=expires_at,
                 )
-                for index, client_id in enumerate(
-                    [first_workspace.id, second_workspace.id, second_workspace.id],
+                for index, (client_id, role) in enumerate(
+                    [
+                        (first_workspace.id, "client"),
+                        (second_workspace.id, "workspace_admin"),
+                        (second_workspace.id, "client"),
+                    ],
                     start=1,
                 )
             ]
@@ -871,14 +876,14 @@ def test_invitation_provisioning_deduplicates_workspace_memberships(api_context,
     with sessions() as db:
         user = auth_deps._provision_from_accepted_invitation("clerk-subject-client", db)
         memberships = (
-            db.query(ClientMembership.workspace_id)
+            db.query(ClientMembership.workspace_id, ClientMembership.role)
             .filter(ClientMembership.user_id == user.id)
             .order_by(ClientMembership.workspace_id)
             .all()
         )
         accepted_invitations = db.query(ClientInvitation).filter(ClientInvitation.accepted_at.is_not(None)).count()
 
-    assert memberships == [(first_workspace.id,), (second_workspace.id,)]
+    assert memberships == [(first_workspace.id, "client"), (second_workspace.id, "workspace_admin")]
     assert accepted_invitations == 3
 
 
@@ -968,3 +973,290 @@ def test_invitation_error_reports_clerk_status_and_code(api_context, override_us
     assert response.status_code == 502
     assert "HTTP 422" in response.json()["detail"]
     assert "form_identifier_exists" in response.json()["detail"]
+
+
+def test_workspace_admin_access_is_scoped_and_can_manage_member_roles(api_context, override_user):
+    client, sessions = api_context
+    with sessions() as db:
+        workspace_admin = _create_user(db, "client", "workspace-admin-scope")
+        global_admin = _create_user(db, "admin", "workspace-admin-scope-global")
+        member = _create_user(db, "client", "workspace-admin-member")
+        workspace = ClientWorkspace(name="Managed workspace")
+        other_workspace = ClientWorkspace(name="Unassigned workspace")
+        db.add_all([workspace, other_workspace])
+        db.commit()
+        db.refresh(workspace)
+        db.refresh(other_workspace)
+        db.add_all(
+            [
+                ClientMembership(
+                    user_id=workspace_admin.id,
+                    workspace_id=workspace.id,
+                    role="workspace_admin",
+                ),
+                ClientMembership(user_id=member.id, workspace_id=workspace.id),
+            ]
+        )
+        db.commit()
+
+    override_user(workspace_admin)
+    current_user = client.get("/api/me")
+    workspaces = client.get("/api/clients")
+    workspace_detail = client.get(f"/api/clients/{workspace.id}")
+    members = client.get(f"/api/clients/{workspace.id}/members")
+    denied_other_workspace = client.get(f"/api/clients/{other_workspace.id}/members")
+    denied_create = client.post("/api/clients", json={"name": "Not allowed"})
+    denied_delete = client.delete(f"/api/clients/{workspace.id}")
+    denied_global_access = client.get("/api/admin/workspace-access")
+    denied_role_change = client.patch(
+        f"/api/clients/{other_workspace.id}/members/{member.id}",
+        json={"role": "workspace_admin"},
+    )
+    self_demotion = client.patch(
+        f"/api/clients/{workspace.id}/members/{workspace_admin.id}",
+        json={"role": "client"},
+    )
+    promoted = client.patch(
+        f"/api/clients/{workspace.id}/members/{member.id}",
+        json={"role": "workspace_admin"},
+    )
+    demoted = client.patch(
+        f"/api/clients/{workspace.id}/members/{member.id}",
+        json={"role": "client"},
+    )
+
+    assert current_user.json()["role"] == "client"
+    assert [item["id"] for item in workspaces.json()] == [workspace.id]
+    assert workspace_detail.json()["workspace_role"] == "workspace_admin"
+    assert members.status_code == 200
+    assert {row["role"] for row in members.json()} == {"workspace_admin", "client"}
+    assert denied_other_workspace.status_code == 403
+    assert denied_create.status_code == 403
+    assert denied_delete.status_code == 403
+    assert denied_global_access.status_code == 403
+    assert denied_role_change.status_code == 403
+    assert self_demotion.status_code == 409
+    assert promoted.status_code == 200
+    assert promoted.json()["role"] == "workspace_admin"
+    assert demoted.status_code == 200
+    assert demoted.json()["role"] == "client"
+
+    override_user(global_admin)
+    last_admin_demotion = client.patch(
+        f"/api/clients/{workspace.id}/members/{workspace_admin.id}",
+        json={"role": "client"},
+    )
+    assert last_admin_demotion.status_code == 409
+
+
+def test_workspace_admin_can_manage_own_parser_profiles_but_not_copy_profiles(api_context, override_user):
+    client, sessions = api_context
+    with sessions() as db:
+        workspace_admin = _create_user(db, "client", "workspace-admin-profiles")
+        workspace = ClientWorkspace(name="Profile workspace")
+        other_workspace = ClientWorkspace(name="Other profile workspace")
+        db.add_all([workspace, other_workspace])
+        db.commit()
+        db.refresh(workspace)
+        db.refresh(other_workspace)
+        db.add(ClientMembership(user_id=workspace_admin.id, workspace_id=workspace.id, role="workspace_admin"))
+        profile = ParserProfile(
+            client_id=workspace.id,
+            name="Workspace profile",
+            configuration={"columns": {"transaction_date": "Date", "description": "Description", "amount": "Amount"}},
+        )
+        db.add(profile)
+        db.commit()
+        db.refresh(profile)
+
+    override_user(workspace_admin)
+    own_profiles = client.get(f"/api/admin/parser-profiles?client_id={workspace.id}")
+    other_profiles = client.get(f"/api/admin/parser-profiles?client_id={other_workspace.id}")
+    created = client.post(
+        "/api/admin/parser-profiles",
+        json={
+            "client_id": workspace.id,
+            "name": "Another profile",
+            "configuration": {
+                "columns": {
+                    "transaction_date": "Date",
+                    "description": "Description",
+                    "amount": "Amount",
+                }
+            },
+        },
+    )
+    denied_create = client.post(
+        "/api/admin/parser-profiles",
+        json={
+            "client_id": other_workspace.id,
+            "name": "Other profile",
+            "configuration": {
+                "columns": {
+                    "transaction_date": "Date",
+                    "description": "Description",
+                    "amount": "Amount",
+                }
+            },
+        },
+    )
+    denied_copy = client.post(
+        f"/api/admin/parser-profiles/{profile.id}/copy",
+        json={"client_id": other_workspace.id},
+    )
+
+    assert own_profiles.status_code == 200
+    assert other_profiles.status_code == 403
+    assert created.status_code == 201
+    assert denied_create.status_code == 403
+    assert denied_copy.status_code == 403
+
+
+def test_workspace_admin_invites_selected_workspace_role(api_context, override_user, monkeypatch):
+    client, sessions = api_context
+    with sessions() as db:
+        workspace_admin = _create_user(db, "client", "workspace-admin-invite")
+        workspace = ClientWorkspace(name="Invitations for scoped admin")
+        other_workspace = ClientWorkspace(name="Not managed")
+        db.add_all([workspace, other_workspace])
+        db.commit()
+        db.refresh(workspace)
+        db.refresh(other_workspace)
+        db.add(ClientMembership(user_id=workspace_admin.id, workspace_id=workspace.id, role="workspace_admin"))
+        db.commit()
+
+    invitation_ids = iter(["workspace-admin-invite", "workspace-member-invite"])
+
+    def create_invitation(*args, **kwargs):
+        response = Mock()
+        response.json.return_value = {"id": next(invitation_ids)}
+        return response
+
+    monkeypatch.setattr(settings, "clerk_secret_key", "test-secret")
+    monkeypatch.setattr(clients_route.httpx, "post", create_invitation)
+    override_user(workspace_admin)
+
+    invited_admin = client.post(
+        f"/api/clients/{workspace.id}/invitations",
+        json={"email": "new-admin@example.test", "role": "workspace_admin"},
+    )
+    invited_member = client.post(
+        f"/api/clients/{workspace.id}/invitations",
+        json={"email": "new-member@example.test", "role": "client"},
+    )
+    denied_other_workspace = client.post(
+        f"/api/clients/{other_workspace.id}/invitations",
+        json={"email": "other@example.test", "role": "client"},
+    )
+
+    assert invited_admin.status_code == 201
+    assert invited_member.status_code == 201
+    assert denied_other_workspace.status_code == 403
+    with sessions() as db:
+        invitations = {
+            invitation.email: invitation.role
+            for invitation in db.query(ClientInvitation).all()
+        }
+    assert invitations == {
+        "new-admin@example.test": "workspace_admin",
+        "new-member@example.test": "client",
+    }
+
+
+def test_workspace_admin_can_import_transactions_in_their_workspace(api_context, override_user):
+    client, sessions = api_context
+    with sessions() as db:
+        workspace_admin = _create_user(db, "client", "workspace-admin-import")
+        workspace = ClientWorkspace(name="Workspace import")
+        db.add(workspace)
+        db.commit()
+        db.refresh(workspace)
+        db.add(ClientMembership(user_id=workspace_admin.id, workspace_id=workspace.id, role="workspace_admin"))
+        profile = ParserProfile(
+            client_id=workspace.id,
+            name="Bank CSV",
+            configuration={
+                "encoding": "utf-8-sig",
+                "delimiter": ",",
+                "header_row_number": 1,
+                "skip_rows_after_header": 0,
+                "date_format": "%Y-%m-%d",
+                "decimal_separator": ".",
+                "thousands_separator": ",",
+                "columns": {
+                    "transaction_date": "Date",
+                    "description": "Description",
+                    "amount": "Amount",
+                },
+            },
+        )
+        db.add(profile)
+        db.commit()
+        db.refresh(profile)
+
+    override_user(workspace_admin)
+    preview = client.post(
+        f"/api/clients/{workspace.id}/imports/preview",
+        data={"parser_profile_id": str(profile.id)},
+        files={"file": ("transactions.csv", b"Date,Description,Amount\n2026-10-01,Coffee,-4.25\n", "text/csv")},
+    )
+    assert preview.status_code == 201
+
+    committed = client.post(
+        f"/api/imports/{preview.json()['draft_id']}/commit",
+        json={"include_duplicate_row_ids": []},
+    )
+
+    assert committed.status_code == 200
+    assert committed.json()["imported_count"] == 1
+
+
+def test_workspace_admin_can_delete_only_own_workspace_transactions(api_context, override_user):
+    client, sessions = api_context
+    with sessions() as db:
+        workspace_admin = _create_user(db, "client", "workspace-admin-delete")
+        workspace = ClientWorkspace(name="Managed transactions")
+        other_workspace = ClientWorkspace(name="Other transactions")
+        db.add_all([workspace, other_workspace])
+        db.commit()
+        db.refresh(workspace)
+        db.refresh(other_workspace)
+        db.add(ClientMembership(user_id=workspace_admin.id, workspace_id=workspace.id, role="workspace_admin"))
+        profiles = [
+            ParserProfile(client_id=item.id, name="Profile", configuration={"columns": {}})
+            for item in (workspace, other_workspace)
+        ]
+        db.add_all(profiles)
+        db.flush()
+        batches = [
+            ImportBatch(
+                client_id=item.id,
+                uploaded_by_user_id=workspace_admin.id,
+                parser_profile_id=profile.id,
+                accepted_count=1,
+            )
+            for item, profile in zip((workspace, other_workspace), profiles, strict=True)
+        ]
+        db.add_all(batches)
+        db.flush()
+        transactions = [
+            Transaction(
+                client_id=item.id,
+                import_batch_id=batch.id,
+                source_row_number=2,
+                transaction_date=date(2026, 10, 1),
+                description=f"Transaction {index}",
+                amount=Decimal("-5.00"),
+                fingerprint=str(index) * 64,
+            )
+            for index, (item, batch) in enumerate(zip((workspace, other_workspace), batches, strict=True), start=1)
+        ]
+        db.add_all(transactions)
+        db.commit()
+
+    override_user(workspace_admin)
+    deleted_own = client.delete(f"/api/admin/transactions/{transactions[0].id}")
+    denied_other = client.delete(f"/api/admin/transactions/{transactions[1].id}")
+
+    assert deleted_own.status_code == 204
+    assert denied_other.status_code == 403

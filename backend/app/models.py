@@ -70,6 +70,7 @@ class ClientMembership(Base):
     workspace_id: Mapped[int] = mapped_column(
         ForeignKey("client_workspaces.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    role: Mapped[str] = mapped_column(String(16), nullable=False, default="client", server_default="client")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
 
     user: Mapped[User] = relationship(back_populates="memberships")
@@ -85,6 +86,7 @@ class ClientInvitation(Base):
     client_id: Mapped[int] = mapped_column(
         ForeignKey("client_workspaces.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    role: Mapped[str] = mapped_column(String(16), nullable=False, default="client", server_default="client")
     invited_by_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

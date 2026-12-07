@@ -31,6 +31,13 @@ function formatDate(value: string | null): string {
   return value ? new Date(value).toLocaleString() : "—";
 }
 
+function formatRole(role: string | null): string {
+  if (role === "global_admin") return "Global administrator";
+  if (role === "workspace_admin") return "Workspace administrator";
+  if (role === "client") return "Member";
+  return "—";
+}
+
 export function WorkspaceAccessPage() {
   const { getToken } = useAuth();
   const { user } = useUser();
@@ -107,7 +114,7 @@ export function WorkspaceAccessPage() {
                         {statusLabels[row.status]}
                       </span>
                     </td>
-                    <td>{row.role ?? "—"}</td>
+                    <td>{formatRole(row.role)}</td>
                     <td>{formatDate(row.invited_at)}</td>
                     <td>{formatDate(row.accepted_at)}</td>
                     <td>{formatDate(row.access_since)}</td>

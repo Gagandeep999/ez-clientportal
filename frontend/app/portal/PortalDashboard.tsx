@@ -6,7 +6,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api";
 
-type Client = { id: number; name: string; workspace_code: string; status: string };
+type Client = { id: number; name: string; workspace_code: string; status: string; workspace_role: string | null };
 type UserInfo = { id: number; email: string; role: "admin" | "client" };
 
 export function PortalDashboard() {
@@ -18,6 +18,7 @@ export function PortalDashboard() {
   const [loading, setLoading] = useState(false);
   const [deletingClientId, setDeletingClientId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const isWorkspaceAdmin = clients.some((client) => client.workspace_role === "workspace_admin");
 
   const loadDashboard = useCallback(async () => {
     const token = await getToken();
@@ -120,7 +121,11 @@ export function PortalDashboard() {
       </header>
       <section className="stack">
         <div className="panel">
-          <p className="eyebrow">{currentUser?.role === "admin" ? "Administrator" : "Client workspace"}</p>
+          <p className="eyebrow">
+            {currentUser?.role === "admin"
+              ? "Global administrator"
+              : isWorkspaceAdmin ? "Workspace administrator" : "Client workspace"}
+          </p>
           <h1>Workspaces</h1>
           <p className="muted">Choose a workspace to review its transactions and classification progress.</p>
           {error ? <p className="error">{error}</p> : null}
@@ -131,6 +136,7 @@ export function PortalDashboard() {
                   <h2>{client.name}</h2>
                   <p className="muted">Workspace code: {client.workspace_code}</p>
                   <p className="muted">Status: {client.status}</p>
+                  {client.workspace_role === "workspace_admin" ? <p className="muted">Workspace administrator</p> : null}
                   <span>Open workspace →</span>
                 </Link>
                 {currentUser?.role === "admin" ? (

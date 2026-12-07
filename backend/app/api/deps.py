@@ -122,12 +122,16 @@ def _provision_from_accepted_invitation(subject: str, db: Session) -> User:
     user = User(external_subject=subject, email=email, role="client")
     db.add(user)
     db.flush()
-    membership_workspace_ids: set[int] = set()
+    membership_roles: dict[int, str] = {}
     for invitation in invitations:
-        if invitation.client_id not in membership_workspace_ids:
-            db.add(ClientMembership(user_id=user.id, workspace_id=invitation.client_id))
-            membership_workspace_ids.add(invitation.client_id)
+        if (
+            invitation.client_id not in membership_roles
+            or invitation.role == "workspace_admin"
+        ):
+            membership_roles[invitation.client_id] = invitation.role
         invitation.accepted_at = now
+    for workspace_id, role in membership_roles.items():
+        db.add(ClientMembership(user_id=user.id, workspace_id=workspace_id, role=role))
     db.commit()
     db.refresh(user)
     return user
@@ -149,3 +153,21 @@ def require_client_membership(client_id: int, db: Session, user: User) -> None:
     )
     if membership is None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not allowed to access this workspace")
+
+
+def require_workspace_admin(client_id: int, db: Session, user: User) -> None:
+    if user.role == "admin":
+        return
+    membership_role = (
+        db.query(ClientMembership.role)
+        .filter(
+            ClientMembership.user_id == user.id,
+            ClientMembership.workspace_id == client_id,
+        )
+        .scalar()
+    )
+    if membership_role != "workspace_admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Workspace administrator access required",
+        )

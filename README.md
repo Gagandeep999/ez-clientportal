@@ -29,6 +29,8 @@ Parser profiles are configured by administrators in the app. Shared category tem
 
 Administrators can use the central Workspace Access page to review workspace memberships and invitation status, including pending and expired invitations.
 
+Global administrators can create and delete workspaces, manage global access, and copy parser profiles across workspaces. They can invite a user as either a workspace member or a workspace administrator. Workspace administrators are assigned through a workspace membership and can manage imports, parser profiles, invitations, members, and transactions only in that workspace; they cannot create or delete workspaces, use the central access page, or copy profiles across workspaces. Workspace administrators can promote or demote members, but each workspace must retain at least one workspace administrator. This role does not change the user's global account role.
+
 Each workspace receives a unique three-character code for identification. Parser profiles belong to one workspace; administrators can copy a profile to another workspace, where it can be changed independently. Deleting a workspace permanently removes its transactions, imports, categories, parser profiles, memberships, and invitations. Parser profiles can be deleted when unused, but profiles referenced by import history or drafts must be disabled instead.
 
 Clients and administrators can search and filter transactions by date range, account, category, and classification status, sort results, and page through large imports. Workspace progress counts are calculated across all transactions, independent of the current table filters. Each transaction also has an editable tax-included flag.
