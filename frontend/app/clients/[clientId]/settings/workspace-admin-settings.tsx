@@ -108,14 +108,19 @@ export function WorkspaceAdminSettings({ clientId }: { clientId: string }) {
     setMessage(null);
     setInviting(true);
     try {
-      await request(`/clients/${clientId}/invitations`, {
+      const response = await request(`/clients/${clientId}/invitations`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: inviteEmail, role: inviteRole }),
       });
+      const result: { status: "invited" | "existing_account_added" } = await response.json();
       setInviteEmail("");
       setInviteRole("client");
-      setMessage("Invitation sent. It expires in seven days.");
+      setMessage(
+        result.status === "existing_account_added"
+          ? "Existing Clerk account added to this workspace. They can sign in with their existing account."
+          : "Invitation sent. It expires in seven days.",
+      );
     } catch (inviteError) {
       setError(inviteError instanceof Error ? inviteError.message : "Unable to send invitation.");
     } finally {

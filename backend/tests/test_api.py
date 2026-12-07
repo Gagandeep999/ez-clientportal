@@ -964,6 +964,12 @@ def test_invitation_error_reports_clerk_status_and_code(api_context, override_us
     )
     monkeypatch.setattr(settings, "clerk_secret_key", "test-secret")
     monkeypatch.setattr(clients_route.httpx, "post", lambda *args, **kwargs: clerk_response)
+    empty_user_list = httpx.Response(
+        200,
+        json=[],
+        request=httpx.Request("GET", "https://api.clerk.com/v1/users"),
+    )
+    monkeypatch.setattr(clients_route.httpx, "get", lambda *args, **kwargs: empty_user_list)
     override_user(admin)
 
     response = client.post(
@@ -972,7 +978,7 @@ def test_invitation_error_reports_clerk_status_and_code(api_context, override_us
     )
 
     assert response.status_code == 409
-    assert "user or invitation record" in response.json()["detail"]
+    assert "no active account with this verified email was found" in response.json()["detail"]
 
 
 def test_duplicate_clerk_invitation_returns_recovery_guidance(api_context, override_user, monkeypatch):
@@ -992,6 +998,12 @@ def test_duplicate_clerk_invitation_returns_recovery_guidance(api_context, overr
     )
     monkeypatch.setattr(settings, "clerk_secret_key", "test-secret")
     monkeypatch.setattr(clients_route.httpx, "post", lambda *args, **kwargs: clerk_response)
+    empty_user_list = httpx.Response(
+        200,
+        json=[],
+        request=httpx.Request("GET", "https://api.clerk.com/v1/users"),
+    )
+    monkeypatch.setattr(clients_route.httpx, "get", lambda *args, **kwargs: empty_user_list)
     override_user(admin)
 
     response = client.post(
@@ -1001,7 +1013,65 @@ def test_duplicate_clerk_invitation_returns_recovery_guidance(api_context, overr
 
     assert response.status_code == 409
     assert "user or invitation record" in response.json()["detail"]
-    assert "Use the existing account" in response.json()["detail"]
+    assert "no active account with this verified email was found" in response.json()["detail"]
+
+
+def test_duplicate_clerk_invitation_adds_existing_verified_account(api_context, override_user, monkeypatch):
+    client, sessions = api_context
+    with sessions() as db:
+        admin = _create_user(db, "admin", "existing-clerk-admin")
+        workspace = ClientWorkspace(name="Existing Clerk account workspace")
+        db.add(workspace)
+        db.commit()
+        db.refresh(workspace)
+
+    invitation_request = httpx.Request("POST", "https://api.clerk.com/v1/invitations")
+    invitation_response = httpx.Response(
+        400,
+        json={"errors": [{"code": "duplicate_record"}]},
+        request=invitation_request,
+    )
+    lookup_request = httpx.Request("GET", "https://api.clerk.com/v1/users")
+    user_response = httpx.Response(
+        200,
+        json=[
+            {
+                "id": "clerk-existing-user",
+                "email_addresses": [
+                    {
+                        "email_address": "existing@example.test",
+                        "verification": {"status": "verified"},
+                    }
+                ],
+            }
+        ],
+        request=lookup_request,
+    )
+    monkeypatch.setattr(settings, "clerk_secret_key", "test-secret")
+    monkeypatch.setattr(clients_route.httpx, "post", lambda *args, **kwargs: invitation_response)
+    monkeypatch.setattr(clients_route.httpx, "get", lambda *args, **kwargs: user_response)
+    override_user(admin)
+
+    response = client.post(
+        f"/api/clients/{workspace.id}/invitations",
+        json={"email": "existing@example.test"},
+    )
+
+    assert response.status_code == 201
+    assert response.json()["status"] == "existing_account_added"
+    assert response.json()["email"] == "existing@example.test"
+    with sessions() as db:
+        member = db.query(User).filter(User.external_subject == "clerk-existing-user").one()
+        membership = (
+            db.query(ClientMembership)
+            .filter(
+                ClientMembership.user_id == member.id,
+                ClientMembership.workspace_id == workspace.id,
+            )
+            .one()
+        )
+        assert membership.role == "client"
+        assert db.query(ClientInvitation).count() == 0
 
 
 def test_workspace_admin_access_is_scoped_and_can_manage_member_roles(api_context, override_user):

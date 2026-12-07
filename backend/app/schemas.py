@@ -28,6 +28,14 @@ class ClientInvitationOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class WorkspaceInvitationResult(BaseModel):
+    status: Literal["invited", "existing_account_added"]
+    email: str
+    client_id: int
+    role: Literal["client", "workspace_admin"]
+    expires_at: datetime | None
+
+
 class WorkspaceMemberOut(BaseModel):
     user_id: int
     email: str
