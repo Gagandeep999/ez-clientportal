@@ -23,7 +23,7 @@ export function ParserProfilesPage() {
   const { getToken } = useAuth();
   const searchParams = useSearchParams();
   const returnToParam = searchParams.get("returnTo");
-  const returnTo = returnToParam && /^\/clients\/\d+$/.test(returnToParam)
+  const returnTo = returnToParam && /^\/clients\/\d+(?:\/settings)?$/.test(returnToParam)
     ? returnToParam
     : null;
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);

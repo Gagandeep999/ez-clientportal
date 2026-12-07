@@ -4,6 +4,8 @@ import Link from "next/link";
 import { UserButton, useAuth, useUser } from "@clerk/nextjs";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import { WorkspaceAdminSettings } from "./workspace-admin-settings";
+import { WorkspaceNav } from "../workspace-nav";
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api";
 type Category = { id: number; name: string };
@@ -104,15 +106,17 @@ export function CategorySettingsPage() {
 
   return (
     <main className="shell">
-      <header className="topbar">
+      <header className="topbar workspace-topbar">
         <Link className="brand" href="/">EzPath Client Portal</Link>
+        <WorkspaceNav clientId={clientId} active="settings" />
         <div className="actions">
-          <Link className="button-secondary" href={`/clients/${clientId}`}>Back to workspace</Link>
+          <Link className="button-secondary" href="/">All workspaces</Link>
           <span className="muted">{user?.primaryEmailAddress?.emailAddress}</span>
           <UserButton />
         </div>
       </header>
       <section className="stack">
+        <WorkspaceAdminSettings clientId={clientId} />
         <section className="panel stack">
           <div>
             <p className="eyebrow">Workspace settings</p>
