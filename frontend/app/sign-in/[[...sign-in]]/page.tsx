@@ -10,11 +10,16 @@ export default function SignInPage() {
   const redirectUrl = requestedRedirect === "/" || requestedRedirect?.match(/^\/clients\/\d+$/)
     ? requestedRedirect
     : "/";
+  const signUpUrl = `/sign-up?redirect_url=${encodeURIComponent(redirectUrl)}`;
   if (!process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY) return <SetupNotice />;
   return (
     <main className="shell">
       <div className="setup-card">
-        <SignIn forceRedirectUrl={redirectUrl} fallbackRedirectUrl={redirectUrl} />
+        <SignIn
+          forceRedirectUrl={redirectUrl}
+          fallbackRedirectUrl={redirectUrl}
+          signUpUrl={signUpUrl}
+        />
       </div>
     </main>
   );

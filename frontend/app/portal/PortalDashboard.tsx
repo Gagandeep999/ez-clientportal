@@ -101,7 +101,11 @@ export function PortalDashboard() {
           <p className="eyebrow">EzPath Client Portal</p>
           <h1>Transactions, ready for review</h1>
           <p className="muted">Sign in to review transactions in your client workspace.</p>
-          <SignInButton mode="modal"><button className="button">Sign in</button></SignInButton>
+          <div className="actions">
+            <SignInButton mode="modal"><button className="button">Sign in</button></SignInButton>
+            <Link className="button-secondary" href="/sign-up">Create account</Link>
+          </div>
+          <p className="muted">If you were invited, create your account or sign in with the same email address that received the invitation.</p>
         </section>
       </main>
     );
