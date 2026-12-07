@@ -115,7 +115,7 @@ export function CategorySettingsPage() {
           <UserButton />
         </div>
       </header>
-      <section className="stack">
+      <section className="stack workspace-settings-sections">
         <WorkspaceAdminSettings clientId={clientId} />
         <details className="panel stack settings-section">
           <summary className="settings-section-heading">
