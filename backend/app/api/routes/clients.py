@@ -124,6 +124,7 @@ def list_workspace_access(
                 client_id=workspace.id,
                 workspace_name=workspace.name,
                 email=user.email,
+                user_id=user.id,
                 status="active" if user.is_active else "inactive",
                 role="global_admin" if user.role == "admin" else membership.role,
                 invited_at=latest_invitation.created_at if latest_invitation else None,
@@ -149,6 +150,7 @@ def list_workspace_access(
                 client_id=workspace.id,
                 workspace_name=workspace.name,
                 email=latest_invitation.email,
+                user_id=None,
                 status=invitation_status,
                 role=latest_invitation.role,
                 invited_at=latest_invitation.created_at,
@@ -363,6 +365,79 @@ def update_workspace_member_role(
         is_global_admin=False,
         access_since=membership.created_at,
     )
+
+
+@router.delete(
+    "/clients/{client_id}/members/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def remove_workspace_member(
+    client_id: int,
+    user_id: int,
+    db: Session = Depends(get_database),
+    current_user: User = Depends(get_current_user),
+) -> Response:
+    require_workspace_admin(client_id, db, current_user)
+    workspace_exists = (
+        db.query(ClientWorkspace.id)
+        .filter(ClientWorkspace.id == client_id)
+        .with_for_update()
+        .scalar()
+    )
+    if workspace_exists is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+    require_workspace_admin(client_id, db, current_user)
+
+    membership = (
+        db.query(ClientMembership)
+        .filter(ClientMembership.workspace_id == client_id, ClientMembership.user_id == user_id)
+        .one_or_none()
+    )
+    if membership is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace member not found")
+    member = db.query(User).filter(User.id == user_id).one()
+    if member.role == "admin":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Global administrator access is managed separately",
+        )
+    if user_id == current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You cannot remove your own workspace access",
+        )
+    if membership.role == "workspace_admin":
+        other_admin_exists = (
+            db.query(ClientMembership.id)
+            .join(User, ClientMembership.user_id == User.id)
+            .filter(
+                ClientMembership.workspace_id == client_id,
+                ClientMembership.role == "workspace_admin",
+                ClientMembership.user_id != user_id,
+                User.is_active.is_(True),
+            )
+            .first()
+            is not None
+        )
+        if not other_admin_exists:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A workspace must keep at least one workspace administrator",
+            )
+
+    membership_id = membership.id
+    db.delete(membership)
+    db.add(
+        AuditLog(
+            actor_user_id=current_user.id,
+            client_id=client_id,
+            action="workspace.member_access_revoked",
+            entity_type="client_membership",
+            entity_id=str(membership_id),
+        )
+    )
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/clients/{client_id}", response_model=ClientOut)

@@ -139,6 +139,11 @@ export function PortalDashboard() {
                   {client.workspace_role === "workspace_admin" ? <p className="muted">Workspace administrator</p> : null}
                   <span>Open workspace →</span>
                 </Link>
+                {client.workspace_role === "workspace_admin" ? (
+                  <Link className="button-secondary" href={`/clients/${client.id}/settings`}>
+                    Workspace access
+                  </Link>
+                ) : null}
                 {currentUser?.role === "admin" ? (
                   <button
                     className="button-secondary danger-button"

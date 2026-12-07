@@ -936,6 +936,7 @@ def test_admin_workspace_access_overview_groups_invites_and_shows_members(api_co
     active_row = next(row for row in rows if row["workspace_name"] == "Active workspace")
     pending_row = next(row for row in rows if row["workspace_name"] == "Pending workspace")
     assert active_row["email"] == member.email
+    assert active_row["user_id"] == member.id
     assert active_row["status"] == "active"
     assert active_row["accepted_at"] is not None
     assert pending_row["email"] == "pending@example.test"
@@ -1012,10 +1013,14 @@ def test_workspace_admin_access_is_scoped_and_can_manage_member_roles(api_contex
         f"/api/clients/{other_workspace.id}/members/{member.id}",
         json={"role": "workspace_admin"},
     )
+    denied_remove_other_workspace = client.delete(
+        f"/api/clients/{other_workspace.id}/members/{member.id}",
+    )
     self_demotion = client.patch(
         f"/api/clients/{workspace.id}/members/{workspace_admin.id}",
         json={"role": "client"},
     )
+    self_removal = client.delete(f"/api/clients/{workspace.id}/members/{workspace_admin.id}")
     promoted = client.patch(
         f"/api/clients/{workspace.id}/members/{member.id}",
         json={"role": "workspace_admin"},
@@ -1024,6 +1029,8 @@ def test_workspace_admin_access_is_scoped_and_can_manage_member_roles(api_contex
         f"/api/clients/{workspace.id}/members/{member.id}",
         json={"role": "client"},
     )
+    removed_member = client.delete(f"/api/clients/{workspace.id}/members/{member.id}")
+    members_after_removal = client.get(f"/api/clients/{workspace.id}/members")
 
     assert current_user.json()["role"] == "client"
     assert [item["id"] for item in workspaces.json()] == [workspace.id]
@@ -1035,11 +1042,15 @@ def test_workspace_admin_access_is_scoped_and_can_manage_member_roles(api_contex
     assert denied_delete.status_code == 403
     assert denied_global_access.status_code == 403
     assert denied_role_change.status_code == 403
+    assert denied_remove_other_workspace.status_code == 403
     assert self_demotion.status_code == 409
+    assert self_removal.status_code == 409
     assert promoted.status_code == 200
     assert promoted.json()["role"] == "workspace_admin"
     assert demoted.status_code == 200
     assert demoted.json()["role"] == "client"
+    assert removed_member.status_code == 204
+    assert [row["user_id"] for row in members_after_removal.json()] == [workspace_admin.id]
 
     override_user(global_admin)
     last_admin_demotion = client.patch(
@@ -1047,6 +1058,8 @@ def test_workspace_admin_access_is_scoped_and_can_manage_member_roles(api_contex
         json={"role": "client"},
     )
     assert last_admin_demotion.status_code == 409
+    last_admin_removal = client.delete(f"/api/clients/{workspace.id}/members/{workspace_admin.id}")
+    assert last_admin_removal.status_code == 409
 
 
 def test_workspace_admin_can_manage_own_parser_profiles_but_not_copy_profiles(api_context, override_user):

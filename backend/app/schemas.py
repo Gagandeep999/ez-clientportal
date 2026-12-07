@@ -44,6 +44,7 @@ class WorkspaceAccessOut(BaseModel):
     client_id: int
     workspace_name: str
     email: str
+    user_id: int | None
     status: Literal["active", "inactive", "pending", "expired", "accepted_without_access"]
     role: str | None
     invited_at: datetime | None

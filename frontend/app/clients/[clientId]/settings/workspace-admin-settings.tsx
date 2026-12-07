@@ -147,6 +147,24 @@ export function WorkspaceAdminSettings({ clientId }: { clientId: string }) {
     }
   }
 
+  async function removeMember(member: WorkspaceMember) {
+    if (member.is_global_admin || member.user_id === currentUserId) return;
+    if (!window.confirm(`Remove ${member.email} from this workspace? They will lose access to its transactions and settings.`)) return;
+
+    setUpdatingMemberId(member.user_id);
+    setError(null);
+    setMessage(null);
+    try {
+      await request(`/clients/${clientId}/members/${member.user_id}`, { method: "DELETE" });
+      setMembers((current) => current.filter((item) => item.user_id !== member.user_id));
+      setMessage(`Removed ${member.email} from this workspace.`);
+    } catch (removeError) {
+      setError(removeError instanceof Error ? removeError.message : "Unable to remove workspace access.");
+    } finally {
+      setUpdatingMemberId(null);
+    }
+  }
+
   async function previewCsv(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!file || !profileId) {
@@ -212,7 +230,7 @@ export function WorkspaceAdminSettings({ clientId }: { clientId: string }) {
     <section className="stack workspace-admin-settings">
       {error ? <p className="error" role="alert">{error}</p> : null}
       {message ? <p className="success" role="status">{message}</p> : null}
-      <section className="panel stack">
+      <section className="panel stack" id="workspace-access">
         <div>
           <p className="eyebrow">Workspace access</p>
           <h2>Invite a user</h2>
@@ -274,18 +292,28 @@ export function WorkspaceAdminSettings({ clientId }: { clientId: string }) {
                   <td>{new Date(member.access_since).toLocaleDateString()}</td>
                   <td>
                     {!member.is_global_admin && member.user_id !== currentUserId ? (
-                      <button
-                        className="button-secondary"
-                        type="button"
-                        disabled={
-                          updatingMemberId !== null
-                          || memberRoleChanges[member.user_id] === undefined
-                          || memberRoleChanges[member.user_id] === member.role
-                        }
-                        onClick={() => void updateMemberRole(member)}
-                      >
-                        {updatingMemberId === member.user_id ? "Saving…" : "Save role"}
-                      </button>
+                      <div className="actions">
+                        <button
+                          className="button-secondary"
+                          type="button"
+                          disabled={
+                            updatingMemberId !== null
+                            || memberRoleChanges[member.user_id] === undefined
+                            || memberRoleChanges[member.user_id] === member.role
+                          }
+                          onClick={() => void updateMemberRole(member)}
+                        >
+                          {updatingMemberId === member.user_id ? "Saving…" : "Save role"}
+                        </button>
+                        <button
+                          className="button-secondary danger-button"
+                          type="button"
+                          disabled={updatingMemberId !== null}
+                          onClick={() => void removeMember(member)}
+                        >
+                          {updatingMemberId === member.user_id ? "Working…" : "Remove access"}
+                        </button>
+                      </div>
                     ) : null}
                   </td>
                 </tr>
