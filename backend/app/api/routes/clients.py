@@ -511,6 +511,14 @@ def invite_client_user(
             exc.response.status_code,
             clerk_error_code,
         )
+        if clerk_error_code in {"duplicate_record", "form_identifier_exists"}:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "Clerk already has a user or invitation record for this email. "
+                    "Use the existing account or resolve the previous invitation before trying again."
+                ),
+            ) from exc
         detail = f"Clerk rejected the invitation (HTTP {exc.response.status_code})"
         if clerk_error_code:
             detail += f"; error code: {clerk_error_code}"

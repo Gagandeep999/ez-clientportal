@@ -971,9 +971,37 @@ def test_invitation_error_reports_clerk_status_and_code(api_context, override_us
         json={"email": "existing@example.test"},
     )
 
-    assert response.status_code == 502
-    assert "HTTP 422" in response.json()["detail"]
-    assert "form_identifier_exists" in response.json()["detail"]
+    assert response.status_code == 409
+    assert "user or invitation record" in response.json()["detail"]
+
+
+def test_duplicate_clerk_invitation_returns_recovery_guidance(api_context, override_user, monkeypatch):
+    client, sessions = api_context
+    with sessions() as db:
+        admin = _create_user(db, "admin", "duplicate-invite-admin")
+        workspace = ClientWorkspace(name="Duplicate invitation workspace")
+        db.add(workspace)
+        db.commit()
+        db.refresh(workspace)
+
+    request = httpx.Request("POST", "https://api.clerk.com/v1/invitations")
+    clerk_response = httpx.Response(
+        400,
+        json={"errors": [{"code": "duplicate_record"}]},
+        request=request,
+    )
+    monkeypatch.setattr(settings, "clerk_secret_key", "test-secret")
+    monkeypatch.setattr(clients_route.httpx, "post", lambda *args, **kwargs: clerk_response)
+    override_user(admin)
+
+    response = client.post(
+        f"/api/clients/{workspace.id}/invitations",
+        json={"email": "duplicate@example.test"},
+    )
+
+    assert response.status_code == 409
+    assert "user or invitation record" in response.json()["detail"]
+    assert "Use the existing account" in response.json()["detail"]
 
 
 def test_workspace_admin_access_is_scoped_and_can_manage_member_roles(api_context, override_user):
