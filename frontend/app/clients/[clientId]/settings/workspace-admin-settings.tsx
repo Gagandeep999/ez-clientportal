@@ -230,184 +230,188 @@ export function WorkspaceAdminSettings({ clientId }: { clientId: string }) {
     <section className="stack workspace-admin-settings">
       {error ? <p className="error" role="alert">{error}</p> : null}
       {message ? <p className="success" role="status">{message}</p> : null}
-      <section className="panel stack" id="workspace-access">
-        <div>
-          <p className="eyebrow">Workspace access</p>
+      <details className="panel stack settings-section" id="workspace-access">
+        <summary className="settings-section-heading">
           <h2>Invite a user</h2>
+        </summary>
+        <div className="settings-section-content stack">
           <p className="muted">The selected role applies only in this workspace; it does not grant global administrator access.</p>
-        </div>
-        <form className="inline-form" onSubmit={inviteUser}>
-          <label className="field">
-            <span>Email address</span>
-            <input type="email" required value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} />
-          </label>
-          <label className="field">
-            <span>Workspace role</span>
-            <select
-              value={inviteRole}
-              onChange={(event) => setInviteRole(
-                event.target.value === "workspace_admin" ? "workspace_admin" : "client",
-              )}
-            >
-              <option value="client">Member</option>
-              <option value="workspace_admin">Workspace admin</option>
-            </select>
-          </label>
-          <button className="button-secondary" disabled={inviting}>
-            {inviting ? "Sending…" : "Send invitation"}
-          </button>
-        </form>
-      </section>
-      <section className="panel stack">
-        <div>
-          <h2>Workspace members</h2>
-          <p className="muted">Manage roles for existing members. At least one workspace admin must remain assigned.</p>
-        </div>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr><th>Email</th><th>Role</th><th>Access since</th><th>Actions</th></tr>
-            </thead>
-            <tbody>
-              {members.map((member) => (
-                <tr key={member.user_id}>
-                  <td>{member.email}</td>
-                  <td>
-                    {member.is_global_admin || member.user_id === currentUserId
-                      ? member.is_global_admin ? "Global admin" : "Workspace admin (you)"
-                      : (
-                        <select
-                          aria-label={`Role for ${member.email}`}
-                          value={memberRoleChanges[member.user_id] ?? member.role}
-                          onChange={(event) => {
-                            const nextRole = event.target.value === "workspace_admin" ? "workspace_admin" : "client";
-                            setMemberRoleChanges((current) => ({ ...current, [member.user_id]: nextRole }));
-                          }}
-                        >
-                          <option value="client">Member</option>
-                          <option value="workspace_admin">Workspace admin</option>
-                        </select>
-                      )}
-                  </td>
-                  <td>{new Date(member.access_since).toLocaleDateString()}</td>
-                  <td>
-                    {!member.is_global_admin && member.user_id !== currentUserId ? (
-                      <div className="actions">
-                        <button
-                          className="button-secondary"
-                          type="button"
-                          disabled={
-                            updatingMemberId !== null
-                            || memberRoleChanges[member.user_id] === undefined
-                            || memberRoleChanges[member.user_id] === member.role
-                          }
-                          onClick={() => void updateMemberRole(member)}
-                        >
-                          {updatingMemberId === member.user_id ? "Saving…" : "Save role"}
-                        </button>
-                        <button
-                          className="button-secondary danger-button"
-                          type="button"
-                          disabled={updatingMemberId !== null}
-                          onClick={() => void removeMember(member)}
-                        >
-                          {updatingMemberId === member.user_id ? "Working…" : "Remove access"}
-                        </button>
-                      </div>
-                    ) : null}
-                  </td>
-                </tr>
-              ))}
-              {!members.length ? <tr><td colSpan={4} className="muted empty-state">No workspace members yet.</td></tr> : null}
-            </tbody>
-          </table>
-        </div>
-      </section>
-      <section className="panel stack">
-        <div>
-          <p className="eyebrow">Transactions</p>
-          <h2>Import transactions</h2>
-          <p className="muted">Preview and validate the CSV before committing. The uploaded file itself is not retained.</p>
-        </div>
-        <form className="inline-form" onSubmit={previewCsv}>
-          <label className="field">
-            <span>Parser profile</span>
-            <select value={profileId} onChange={(event) => setProfileId(event.target.value)} required>
-              <option value="">Select a profile</option>
-              {profiles.filter((profile) => profile.is_active).map((profile) => (
-                <option key={profile.id} value={profile.id}>{profile.name}</option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            <span>CSV file</span>
-            <input
-              type="file"
-              accept=".csv,text/csv"
-              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-              required
-            />
-          </label>
-          <button className="button" disabled={busy || !profiles.some((profile) => profile.is_active)}>
-            {busy ? "Working…" : "Preview CSV"}
-          </button>
-          <Link
-            className="button-secondary"
-            href={`/admin/parser-profiles?clientId=${encodeURIComponent(clientId)}&returnTo=${encodeURIComponent(`/clients/${clientId}/settings`)}`}
-          >
-            Manage profiles
-          </Link>
-        </form>
-        {preview ? (
-          <div className="stack">
-            <div className="stat-row">
-              <div className="stat"><strong>{preview.valid_rows}</strong><span>Valid</span></div>
-              <div className="stat"><strong>{preview.invalid_rows}</strong><span>Invalid</span></div>
-              <div className="stat"><strong>{preview.likely_duplicates}</strong><span>Likely duplicates</span></div>
-            </div>
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>Include</th><th>Row</th><th>Date</th><th>Description</th><th>Amount</th><th>Review</th></tr></thead>
-                <tbody>
-                  {preview.rows.map((row) => (
-                    <tr key={row.id}>
-                      <td>
-                        {row.likely_duplicate ? (
-                          <input
-                            aria-label={`Include duplicate CSV row ${row.row_number}`}
-                            type="checkbox"
-                            checked={includeDuplicates.includes(row.id)}
-                            disabled={row.errors.length > 0}
-                            onChange={() => setIncludeDuplicates((current) => current.includes(row.id)
-                              ? current.filter((id) => id !== row.id)
-                              : [...current, row.id])}
-                          />
-                        ) : row.errors.length ? "—" : "Included"}
-                      </td>
-                      <td>{row.row_number}</td>
-                      <td>{row.transaction_date ?? "—"}</td>
-                      <td>{row.description ?? "—"}</td>
-                      <td>{row.amount ?? "—"}</td>
-                      <td>{row.errors.length ? row.errors.join("; ") : row.likely_duplicate ? "Likely duplicate — choose whether to include" : "Ready"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <button
-              className="button"
-              disabled={
-                busy
-                || preview.valid_rows === 0
-                || (preview.valid_rows === preview.likely_duplicates && includeDuplicates.length === 0)
-              }
-              onClick={commitCsv}
-            >
-              Confirm import
+          <form className="inline-form" onSubmit={inviteUser}>
+            <label className="field">
+              <span>Email address</span>
+              <input type="email" required value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} />
+            </label>
+            <label className="field">
+              <span>Workspace role</span>
+              <select
+                value={inviteRole}
+                onChange={(event) => setInviteRole(
+                  event.target.value === "workspace_admin" ? "workspace_admin" : "client",
+                )}
+              >
+                <option value="client">Member</option>
+                <option value="workspace_admin">Workspace admin</option>
+              </select>
+            </label>
+            <button className="button-secondary" disabled={inviting}>
+              {inviting ? "Sending…" : "Send invitation"}
             </button>
+          </form>
+        </div>
+      </details>
+      <details className="panel stack settings-section">
+        <summary className="settings-section-heading">
+          <h2>Workspace members</h2>
+        </summary>
+        <div className="settings-section-content stack">
+          <p className="muted">Manage roles for existing members. At least one workspace admin must remain assigned.</p>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Email</th><th>Role</th><th>Access since</th><th>Actions</th></tr>
+              </thead>
+              <tbody>
+                {members.map((member) => (
+                  <tr key={member.user_id}>
+                    <td>{member.email}</td>
+                    <td>
+                      {member.is_global_admin || member.user_id === currentUserId
+                        ? member.is_global_admin ? "Global admin" : "Workspace admin (you)"
+                        : (
+                          <select
+                            aria-label={`Role for ${member.email}`}
+                            value={memberRoleChanges[member.user_id] ?? member.role}
+                            onChange={(event) => {
+                              const nextRole = event.target.value === "workspace_admin" ? "workspace_admin" : "client";
+                              setMemberRoleChanges((current) => ({ ...current, [member.user_id]: nextRole }));
+                            }}
+                          >
+                            <option value="client">Member</option>
+                            <option value="workspace_admin">Workspace admin</option>
+                          </select>
+                        )}
+                    </td>
+                    <td>{new Date(member.access_since).toLocaleDateString()}</td>
+                    <td>
+                      {!member.is_global_admin && member.user_id !== currentUserId ? (
+                        <div className="actions">
+                          <button
+                            className="button-secondary"
+                            type="button"
+                            disabled={
+                              updatingMemberId !== null
+                              || memberRoleChanges[member.user_id] === undefined
+                              || memberRoleChanges[member.user_id] === member.role
+                            }
+                            onClick={() => void updateMemberRole(member)}
+                          >
+                            {updatingMemberId === member.user_id ? "Saving…" : "Save role"}
+                          </button>
+                          <button
+                            className="button-secondary danger-button"
+                            type="button"
+                            disabled={updatingMemberId !== null}
+                            onClick={() => void removeMember(member)}
+                          >
+                            {updatingMemberId === member.user_id ? "Working…" : "Remove access"}
+                          </button>
+                        </div>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+                {!members.length ? <tr><td colSpan={4} className="muted empty-state">No workspace members yet.</td></tr> : null}
+              </tbody>
+            </table>
           </div>
-        ) : null}
-      </section>
+        </div>
+      </details>
+      <details className="panel stack settings-section">
+        <summary className="settings-section-heading">
+          <h2>Import transactions</h2>
+        </summary>
+        <div className="settings-section-content stack">
+          <p className="muted">Preview and validate the CSV before committing. The uploaded file itself is not retained.</p>
+          <form className="inline-form" onSubmit={previewCsv}>
+            <label className="field">
+              <span>Parser profile</span>
+              <select value={profileId} onChange={(event) => setProfileId(event.target.value)} required>
+                <option value="">Select a profile</option>
+                {profiles.filter((profile) => profile.is_active).map((profile) => (
+                  <option key={profile.id} value={profile.id}>{profile.name}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>CSV file</span>
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+                required
+              />
+            </label>
+            <button className="button" disabled={busy || !profiles.some((profile) => profile.is_active)}>
+              {busy ? "Working…" : "Preview CSV"}
+            </button>
+            <Link
+              className="button-secondary"
+              href={`/admin/parser-profiles?clientId=${encodeURIComponent(clientId)}&returnTo=${encodeURIComponent(`/clients/${clientId}/settings`)}`}
+            >
+              Manage profiles
+            </Link>
+          </form>
+          {preview ? (
+            <div className="stack">
+              <div className="stat-row">
+                <div className="stat"><strong>{preview.valid_rows}</strong><span>Valid</span></div>
+                <div className="stat"><strong>{preview.invalid_rows}</strong><span>Invalid</span></div>
+                <div className="stat"><strong>{preview.likely_duplicates}</strong><span>Likely duplicates</span></div>
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Include</th><th>Row</th><th>Date</th><th>Description</th><th>Amount</th><th>Review</th></tr></thead>
+                  <tbody>
+                    {preview.rows.map((row) => (
+                      <tr key={row.id}>
+                        <td>
+                          {row.likely_duplicate ? (
+                            <input
+                              aria-label={`Include duplicate CSV row ${row.row_number}`}
+                              type="checkbox"
+                              checked={includeDuplicates.includes(row.id)}
+                              disabled={row.errors.length > 0}
+                              onChange={() => setIncludeDuplicates((current) => current.includes(row.id)
+                                ? current.filter((id) => id !== row.id)
+                                : [...current, row.id])}
+                            />
+                          ) : row.errors.length ? "—" : "Included"}
+                        </td>
+                        <td>{row.row_number}</td>
+                        <td>{row.transaction_date ?? "—"}</td>
+                        <td>{row.description ?? "—"}</td>
+                        <td>{row.amount ?? "—"}</td>
+                        <td>{row.errors.length ? row.errors.join("; ") : row.likely_duplicate ? "Likely duplicate — choose whether to include" : "Ready"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <button
+                className="button"
+                disabled={
+                  busy
+                  || preview.valid_rows === 0
+                  || (preview.valid_rows === preview.likely_duplicates && includeDuplicates.length === 0)
+                }
+                onClick={commitCsv}
+              >
+                Confirm import
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </details>
     </section>
   );
 }

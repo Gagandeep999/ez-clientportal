@@ -117,59 +117,60 @@ export function CategorySettingsPage() {
       </header>
       <section className="stack">
         <WorkspaceAdminSettings clientId={clientId} />
-        <section className="panel stack">
-          <div>
-            <p className="eyebrow">Workspace settings</p>
+        <details className="panel stack settings-section">
+          <summary className="settings-section-heading">
             <h1>Categories</h1>
+          </summary>
+          <div className="settings-section-content stack">
             <p className="muted">Manage the categories available in this workspace. Changes do not affect other clients.</p>
+            {error ? <p className="error">{error}</p> : null}
+            {success ? <p className="success">{success}</p> : null}
+            <form className="inline-form category-form" onSubmit={saveCategory}>
+              <label className="field">
+                <span>{editingCategoryId === null ? "Add category" : "Edit category"}</span>
+                <input
+                  autoFocus={editingCategoryId !== null}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  maxLength={100}
+                  required
+                />
+              </label>
+              <button className="button" disabled={busy}>
+                {busy ? "Saving…" : editingCategoryId === null ? "Add category" : "Save changes"}
+              </button>
+              {editingCategoryId !== null ? (
+                <button className="button-secondary" type="button" onClick={cancelEditing} disabled={busy}>Cancel</button>
+              ) : null}
+            </form>
+            <ul className="category-list">
+              {categories.map((category) => (
+                <li className="category-row" key={category.id}>
+                  <span>{category.name}</span>
+                  <div className="actions">
+                    <button
+                      className="button-secondary"
+                      type="button"
+                      onClick={() => editCategory(category)}
+                      disabled={busy}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      className="button-secondary danger-button"
+                      type="button"
+                      onClick={() => deleteCategory(category)}
+                      disabled={busy}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </li>
+              ))}
+              {!categories.length ? <li className="muted">No categories are available.</li> : null}
+            </ul>
           </div>
-          {error ? <p className="error">{error}</p> : null}
-          {success ? <p className="success">{success}</p> : null}
-          <form className="inline-form category-form" onSubmit={saveCategory}>
-            <label className="field">
-              <span>{editingCategoryId === null ? "Add category" : "Edit category"}</span>
-              <input
-                autoFocus={editingCategoryId !== null}
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                maxLength={100}
-                required
-              />
-            </label>
-            <button className="button" disabled={busy}>
-              {busy ? "Saving…" : editingCategoryId === null ? "Add category" : "Save changes"}
-            </button>
-            {editingCategoryId !== null ? (
-              <button className="button-secondary" type="button" onClick={cancelEditing} disabled={busy}>Cancel</button>
-            ) : null}
-          </form>
-          <ul className="category-list">
-            {categories.map((category) => (
-              <li className="category-row" key={category.id}>
-                <span>{category.name}</span>
-                <div className="actions">
-                  <button
-                    className="button-secondary"
-                    type="button"
-                    onClick={() => editCategory(category)}
-                    disabled={busy}
-                  >
-                    Edit
-                  </button>
-                  <button
-                    className="button-secondary danger-button"
-                    type="button"
-                    onClick={() => deleteCategory(category)}
-                    disabled={busy}
-                  >
-                    Delete
-                  </button>
-                </div>
-              </li>
-            ))}
-            {!categories.length ? <li className="muted">No categories are available.</li> : null}
-          </ul>
-        </section>
+        </details>
       </section>
     </main>
   );
