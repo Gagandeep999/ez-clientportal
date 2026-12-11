@@ -10,6 +10,7 @@ from app.core.config import settings
 from app.importing import fingerprint_transaction
 from app.models import (
     AuditLog,
+    AutoCategoryRule,
     Category,
     ClassificationEvent,
     ClientInvitation,
@@ -487,6 +488,55 @@ def test_workspace_member_can_manage_workspace_categories(api_context, override_
     assert duplicate.status_code == 409
     assert deleted.status_code == 204
     assert {item["name"] for item in category_list.json()} == {"Food", "Travel"}
+
+
+def test_auto_category_rules_are_validated_and_workspace_scoped(api_context, override_user):
+    client, sessions = api_context
+    with sessions() as db:
+        user = _create_user(db, "client", "auto-category-rules")
+        workspace = ClientWorkspace(name="Rule workspace")
+        other_workspace = ClientWorkspace(name="Other rule workspace")
+        db.add_all([workspace, other_workspace])
+        db.commit()
+        db.refresh(workspace)
+        db.refresh(other_workspace)
+        db.add(ClientMembership(user_id=user.id, workspace_id=workspace.id))
+        category = Category(client_id=workspace.id, name="Food")
+        other_category = Category(client_id=other_workspace.id, name="Travel")
+        db.add_all([category, other_category])
+        db.commit()
+        db.refresh(category)
+        db.refresh(other_category)
+
+    override_user(user)
+    rules_url = f"/api/clients/{workspace.id}/auto-category-rules"
+    assert client.get(rules_url).json() == []
+    assert client.get(f"/api/clients/{other_workspace.id}/auto-category-rules").status_code == 403
+    invalid_pattern = client.post(rules_url, json={"pattern": "(", "category_id": category.id})
+    invalid_category = client.post(rules_url, json={"pattern": "coffee", "category_id": other_category.id})
+    first = client.post(rules_url, json={"pattern": " coffee ", "category_id": category.id})
+    second = client.post(rules_url, json={"pattern": "bookstore", "category_id": category.id})
+
+    assert invalid_pattern.status_code == 422
+    assert invalid_category.status_code == 422
+    assert first.status_code == 201
+    assert first.json()["pattern"] == "coffee"
+    assert first.json()["priority"] == 0
+    assert second.json()["priority"] == 1
+    assert [rule["pattern"] for rule in client.get(rules_url).json()] == ["coffee", "bookstore"]
+    assert client.delete(f"/api/clients/{workspace.id}/categories/{category.id}").status_code == 409
+
+    updated = client.patch(
+        f"{rules_url}/{first.json()['id']}",
+        json={"pattern": "cafe", "category_id": category.id},
+    )
+    deleted = client.delete(f"{rules_url}/{second.json()['id']}")
+
+    assert updated.status_code == 200
+    assert updated.json()["pattern"] == "cafe"
+    assert deleted.status_code == 204
+    with sessions() as db:
+        assert db.query(AutoCategoryRule).filter(AutoCategoryRule.client_id == workspace.id).count() == 1
 
 
 def test_workspace_category_cannot_be_deleted_after_use(api_context, override_user):
@@ -1320,6 +1370,92 @@ def test_workspace_admin_can_import_transactions_in_their_workspace(api_context,
 
     assert committed.status_code == 200
     assert committed.json()["imported_count"] == 1
+
+
+def test_import_auto_categorization_uses_ordered_rules_from_each_workspace(api_context, override_user):
+    client, sessions = api_context
+    with sessions() as db:
+        admin = _create_user(db, "admin", "auto-category-import")
+        first_workspace = ClientWorkspace(name="First rule workspace")
+        second_workspace = ClientWorkspace(name="Second rule workspace")
+        db.add_all([first_workspace, second_workspace])
+        db.commit()
+        db.refresh(first_workspace)
+        db.refresh(second_workspace)
+        categories = [
+            Category(client_id=first_workspace.id, name="Food"),
+            Category(client_id=first_workspace.id, name="Dining"),
+            Category(client_id=second_workspace.id, name="Travel"),
+        ]
+        profiles = [
+            ParserProfile(
+                client_id=workspace.id,
+                name="Bank CSV",
+                configuration={
+                    "encoding": "utf-8-sig",
+                    "delimiter": ",",
+                    "header_row_number": 1,
+                    "skip_rows_after_header": 0,
+                    "date_format": "%Y-%m-%d",
+                    "decimal_separator": ".",
+                    "thousands_separator": None,
+                    "columns": {
+                        "transaction_date": "Date",
+                        "description": "Description",
+                        "amount": "Amount",
+                    },
+                },
+            )
+            for workspace in (first_workspace, second_workspace)
+        ]
+        db.add_all(categories + profiles)
+        db.commit()
+        for item in categories + profiles:
+            db.refresh(item)
+
+    override_user(admin)
+    first_rule = client.post(
+        f"/api/clients/{first_workspace.id}/auto-category-rules",
+        json={"pattern": "coffee", "category_id": categories[0].id},
+    )
+    second_rule = client.post(
+        f"/api/clients/{first_workspace.id}/auto-category-rules",
+        json={"pattern": "Coffee Shop", "category_id": categories[1].id},
+    )
+    other_workspace_rule = client.post(
+        f"/api/clients/{second_workspace.id}/auto-category-rules",
+        json={"pattern": "coffee", "category_id": categories[2].id},
+    )
+    assert first_rule.status_code == second_rule.status_code == other_workspace_rule.status_code == 201
+
+    imported_transactions = []
+    for workspace, profile in zip((first_workspace, second_workspace), profiles, strict=True):
+        preview = client.post(
+            f"/api/clients/{workspace.id}/imports/preview",
+            data={"parser_profile_id": str(profile.id)},
+            files={
+                "file": (
+                    "transactions.csv",
+                    b"Date,Description,Amount\n2026-10-01,Coffee Shop,-4.25\n",
+                    "text/csv",
+                )
+            },
+        )
+        assert preview.status_code == 201
+        committed = client.post(
+            f"/api/imports/{preview.json()['draft_id']}/commit",
+            json={"include_duplicate_row_ids": []},
+        )
+        assert committed.status_code == 200
+        with sessions() as db:
+            imported_transactions.append(
+                db.query(Transaction)
+                .filter(Transaction.client_id == workspace.id)
+                .one()
+            )
+
+    assert imported_transactions[0].category_id == categories[0].id
+    assert imported_transactions[1].category_id == categories[2].id
 
 
 def test_workspace_admin_can_delete_only_own_workspace_transactions(api_context, override_user):

@@ -25,6 +25,15 @@ type Category = { id: number; name: string };
 type Progress = { total: number; categorized: number; remaining: number };
 type PageData = { items: Transaction[]; total: number; page: number; page_size: number };
 
+function formatTransactionDate(value: string) {
+  return new Date(`${value}T00:00:00Z`).toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
 export function ClientWorkspacePage() {
   const params = useParams<{ clientId: string }>();
   const clientId = params.clientId;
@@ -55,6 +64,7 @@ export function ClientWorkspacePage() {
   const [noteError, setNoteError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const categorySelectRefs = useRef<Record<number, HTMLSelectElement | null>>({});
   const [busy, setBusy] = useState(false);
   const [updatingCategoryIds, setUpdatingCategoryIds] = useState<number[]>([]);
   const [updatingTaxIds, setUpdatingTaxIds] = useState<number[]>([]);
@@ -546,7 +556,7 @@ export function ClientWorkspacePage() {
             <table className="transaction-table">
               <thead>
                 <tr>
-                  <th>
+                  <th className="transaction-select-column">
                     <input
                       type="checkbox"
                       aria-label="Select all filtered transactions"
@@ -555,19 +565,17 @@ export function ClientWorkspacePage() {
                       onChange={(event) => void toggleAllFilteredTransactions(event.target.checked)}
                     />
                   </th>
-                  <th>Date</th><th>Description</th><th>Amount</th><th>Category</th><th>Notes</th><th>Tax Included</th>
-                  {role === "admin" ? <th>Actions</th> : null}
+                  <th>Date</th><th>Description</th><th>Amount</th><th>Category</th><th>Account</th><th>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {transactions.map((transaction) => (
                   <tr key={transaction.id}>
-                    <td data-label="Select"><input aria-label={`Select transaction ${transaction.id}`} type="checkbox" checked={selectedIds.includes(transaction.id)} disabled={selectingAll || bulkCategorizing || busy} onChange={() => toggleSelected(transaction.id)} /></td>
-                    <td data-label="Date">{transaction.transaction_date}</td>
+                    <td data-label="Select" className="transaction-select-column"><input aria-label={`Select transaction ${transaction.id}`} type="checkbox" checked={selectedIds.includes(transaction.id)} disabled={selectingAll || bulkCategorizing || busy} onChange={() => toggleSelected(transaction.id)} /></td>
+                    <td data-label="Date">{formatTransactionDate(transaction.transaction_date)}</td>
                     <td data-label="Description">
                       <div className="transaction-description">
                         <strong>{transaction.description}</strong>
-                        {transaction.account_name ? <span className="muted">{transaction.account_name}</span> : null}
                       </div>
                     </td>
                     <td
@@ -579,6 +587,8 @@ export function ClientWorkspacePage() {
                     <td data-label="Category">
                       <div className="category-control" aria-busy={updatingCategoryIds.includes(transaction.id)}>
                         <select
+                          ref={(element) => { categorySelectRefs.current[transaction.id] = element; }}
+                          id={`transaction-category-${transaction.id}`}
                           className="category-select"
                           aria-label={`Category for ${transaction.description}`}
                           value={transaction.category_id ?? ""}
@@ -591,46 +601,60 @@ export function ClientWorkspacePage() {
                         {updatingCategoryIds.includes(transaction.id) ? <span className="muted" role="status">Saving...</span> : null}
                       </div>
                     </td>
-                    <td data-label="Notes">
-                      <button
-                        className="notes-trigger"
-                        type="button"
-                        aria-label={`View or add notes for ${transaction.description}`}
-                        onClick={() => {
-                          setNoteError(null);
-                          setNoteTransactionId(transaction.id);
-                        }}
-                      >
-                        {transaction.notes.length ? `View notes (${transaction.notes.length})` : "View / add"}
-                      </button>
-                    </td>
-                    <td data-label="Tax Included">
-                      <div className="tax-included-control" aria-busy={updatingTaxIds.includes(transaction.id)}>
-                        <input
-                          type="checkbox"
-                          aria-label={`Tax included for ${transaction.description}`}
-                          checked={transaction.tax_included}
+                    <td data-label="Account">{transaction.account_name ?? "—"}</td>
+                    <td data-label="Actions">
+                      <div className="transaction-actions">
+                        <button
+                          className="transaction-action transaction-action-edit"
+                          type="button"
+                          title="Edit category"
+                          aria-label={`Edit category for ${transaction.description}`}
+                          disabled={busy || bulkCategorizing || updatingCategoryIds.includes(transaction.id)}
+                          onClick={() => categorySelectRefs.current[transaction.id]?.focus()}
+                        >
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5 5 5M4 20l4.2-.9L19 8.3 15.7 5 4.9 15.8 4 20Z" /></svg>
+                        </button>
+                        {role === "admin" ? (
+                          <button
+                            className="transaction-action transaction-action-delete"
+                            type="button"
+                            title="Delete transaction"
+                            aria-label={`Delete ${transaction.description}`}
+                            disabled={busy || bulkCategorizing}
+                            onClick={() => void deleteTransaction(transaction)}
+                          >
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9 7V4.5h6V7m2 0-.8 13h-8.4L7 7m3 3v6m4-6v6" /></svg>
+                          </button>
+                        ) : null}
+                        <button
+                          className="transaction-action transaction-action-notes"
+                          type="button"
+                          title={transaction.notes.length ? `View ${transaction.notes.length} notes` : "View or add a note"}
+                          aria-label={transaction.notes.length ? `View ${transaction.notes.length} notes for ${transaction.description}` : `Add a note to ${transaction.description}`}
+                          onClick={() => {
+                            setNoteError(null);
+                            setNoteTransactionId(transaction.id);
+                          }}
+                        >
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.75h8l4 4V20.25H6zM14 3.75v4h4M9 12h6M9 15.5h6" /></svg>
+                          {transaction.notes.length ? <span className="transaction-action-count">{transaction.notes.length}</span> : null}
+                        </button>
+                        <button
+                          className={`transaction-action transaction-action-tax${transaction.tax_included ? " is-active" : ""}`}
+                          type="button"
+                          title={transaction.tax_included ? "Tax included — click to turn off" : "Mark tax as included"}
+                          aria-label={`${transaction.tax_included ? "Remove tax included status from" : "Mark tax included for"} ${transaction.description}`}
+                          aria-pressed={transaction.tax_included}
                           disabled={busy || bulkCategorizing || updatingTaxIds.includes(transaction.id)}
-                          onChange={(event) => setTaxIncluded(transaction.id, event.target.checked)}
-                        />
-                        {updatingTaxIds.includes(transaction.id) ? <span className="muted" role="status">Saving...</span> : null}
+                          onClick={() => void setTaxIncluded(transaction.id, !transaction.tax_included)}
+                        >
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14v15H5zM8 8h8M8 11.5h8M8 15h4" /><path d="M16 15.5h4" /></svg>
+                        </button>
                       </div>
                     </td>
-                    {role === "admin" ? (
-                      <td data-label="Actions">
-                        <button
-                          className="button-secondary danger-button"
-                          type="button"
-                          disabled={busy || bulkCategorizing}
-                          onClick={() => void deleteTransaction(transaction)}
-                        >
-                          Delete
-                        </button>
-                      </td>
-                    ) : null}
                   </tr>
                 ))}
-                {!transactions.length ? <tr><td colSpan={role === "admin" ? 8 : 7} className="muted empty-state">No transactions match these filters.</td></tr> : null}
+                {!transactions.length ? <tr><td colSpan={7} className="muted empty-state">No transactions match these filters.</td></tr> : null}
               </tbody>
             </table>
           </div>

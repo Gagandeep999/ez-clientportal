@@ -116,6 +116,22 @@ class Category(Base):
     client: Mapped[ClientWorkspace] = relationship(back_populates="categories")
 
 
+class AutoCategoryRule(Base):
+    __tablename__ = "auto_category_rules"
+    __table_args__ = (
+        UniqueConstraint("client_id", "priority", name="uq_auto_category_rule_client_priority"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(
+        ForeignKey("client_workspaces.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    pattern: Mapped[str] = mapped_column(String(255), nullable=False)
+    category_id: Mapped[int] = mapped_column(ForeignKey("categories.id", ondelete="CASCADE"), nullable=False)
+    priority: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
 class ParserProfile(Base):
     __tablename__ = "parser_profiles"
     __table_args__ = (

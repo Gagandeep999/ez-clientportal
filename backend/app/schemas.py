@@ -85,6 +85,23 @@ class CategoryUpdate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
 
 
+class AutoCategoryRuleCreate(BaseModel):
+    pattern: str = Field(min_length=1, max_length=255)
+    category_id: int
+
+
+class AutoCategoryRuleUpdate(AutoCategoryRuleCreate):
+    pass
+
+
+class AutoCategoryRuleOut(BaseModel):
+    id: int
+    pattern: str
+    category_id: int
+    category_name: str
+    priority: int
+
+
 class ParserProfileConfiguration(BaseModel):
     delimiter: str = Field(default=",", min_length=1, max_length=1)
     encoding: str = Field(default="utf-8-sig", min_length=1, max_length=40)

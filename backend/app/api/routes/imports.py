@@ -6,10 +6,12 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_database, require_workspace_admin
 from app.core.config import settings
+from app.categorization import match_auto_category_rule
 from app.importing import parse_csv
 from app.maintenance import purge_expired_import_drafts
 from app.models import (
     AuditLog,
+    AutoCategoryRule,
     ClientWorkspace,
     ImportBatch,
     ImportDraft,
@@ -172,9 +174,16 @@ def commit_import(
     )
     db.add(batch)
     db.flush()
+    auto_category_rules = (
+        db.query(AutoCategoryRule)
+        .filter(AutoCategoryRule.client_id == draft.client_id)
+        .order_by(AutoCategoryRule.priority, AutoCategoryRule.id)
+        .all()
+    )
     for row in rows_to_import:
         if row.transaction_date is None or row.description is None or row.amount is None or row.fingerprint is None:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Import preview contains incomplete rows")
+        category_id = match_auto_category_rule(row.description, auto_category_rules)
         db.add(
             Transaction(
                 client_id=draft.client_id,
@@ -186,6 +195,9 @@ def commit_import(
                 account_name=row.account_name,
                 fingerprint=row.fingerprint,
                 duplicate_reviewed=row.is_likely_duplicate,
+                category_id=category_id,
+                category_updated_by_user_id=current_user.id if category_id is not None else None,
+                category_updated_at=now if category_id is not None else None,
             )
         )
 
